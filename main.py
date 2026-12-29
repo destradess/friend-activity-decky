@@ -24,6 +24,45 @@ ALLOWED_IMAGE_HOSTS = (
 )
 
 
+def clean_space(value, limit=None):
+    text = re.sub(r"\s+", " ", str(value or "")).strip()
+    return text[:limit] if limit is not None else text
+
+
+def curl_bytes(url, limit, referer=""):
+    command = [
+        "curl", "--fail", "--silent", "--show-error", "--location",
+        "--max-time", "10", "--max-filesize", str(limit),
+        "--proto", "=https", "--tlsv1.2", "--user-agent", "Mozilla/5.0",
+    ]
+    if referer:
+        command += ["--referer", referer]
+    return subprocess.run(
+        command + [url], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        timeout=15, check=False,
+    )
+
+
+def fetch_bytes(url, limit, headers, log_message, raise_on_curl=False):
+    try:
+        request = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.read(limit + 1)
+    except Exception as exc:
+        decky.logger.warning(log_message, type(exc).__name__)
+    try:
+        proc = curl_bytes(url, limit)
+    except Exception:
+        if raise_on_curl:
+            raise
+        return b""
+    if proc.returncode == 0:
+        return proc.stdout
+    if raise_on_curl:
+        raise RuntimeError(f"curl pencarian Steam kode {proc.returncode}")
+    return b""
+
+
 class CDP:
     """Minimal CDP websocket client, stdlib only, loopback only."""
 
@@ -137,9 +176,7 @@ def find_community_target():
         targets = json.load(resp)
     for target in targets:
         url = target.get("url", "")
-        if url.startswith("https://steamcommunity.com/") and (
-            url.rstrip("/").endswith("/home") or "/home" in url
-        ):
+        if url.startswith("https://steamcommunity.com/") and "/home" in url:
             return target
     for target in targets:
         if target.get("url", "").startswith("https://steamcommunity.com/"):
@@ -248,6 +285,23 @@ def find_first(node, pred):
     return None
 
 
+def by_class(name):
+    return lambda node: node.has_class(name)
+
+
+def by_tag(name):
+    return lambda node: node.tag == name
+
+
+def has_ancestor_class(node, names):
+    cur = node
+    while cur is not None:
+        if any(cur.has_class(name) for name in names):
+            return True
+        cur = cur.parent
+    return False
+
+
 def node_text(node, skip_classes=()):
     parts = []
 
@@ -289,30 +343,24 @@ def safe_image(url):
     return url
 
 
+def srcset_candidate(node):
+    srcset = node.attrs.get("srcset", "").strip()
+    first = srcset.split(",", 1)[0].strip().split() if srcset else []
+    return safe_image(first[0]) if first else ""
+
+
 def img_candidate(img):
-    srcset = img.attrs.get("srcset", "").strip()
-    if srcset:
-        first = srcset.split(",", 1)[0].strip().split()
-        if first:
-            candidate = safe_image(first[0])
-            if candidate:
-                return candidate
-    return safe_image(img.attrs.get("src", ""))
+    return srcset_candidate(img) or safe_image(img.attrs.get("src", ""))
 
 
 def inside_avatar_frame(node):
-    cur = node
-    while cur is not None:
-        if cur.has_class("profile_avatar_frame"):
-            return True
-        cur = cur.parent
-    return False
+    return has_ancestor_class(node, ("profile_avatar_frame",))
 
 
 def img_src(node):
     if node is None:
         return ""
-    images = [node] if node.tag == "img" else find_all(node, lambda n: n.tag == "img")
+    images = [node] if node.tag == "img" else find_all(node, by_tag("img"))
     for img in images:
         if inside_avatar_frame(img):
             continue
@@ -339,15 +387,21 @@ def appid_from_image(src):
     return match.group(1) if match else ""
 
 
-def safe_body_link(href):
-    """Terima hanya alamat web http atau https tanpa kredensial tertanam."""
+def parsed_community_url(href, limit):
     value = html_lib.unescape(href or "").strip()
-    if not value or len(value) > 2048 or re.search(r"[\s\x00-\x1f\x7f]", value):
-        return ""
+    if not value or len(value) > limit or re.search(r"[\s\x00-\x1f\x7f]", value):
+        return "", None
     if value.startswith("//"):
         value = "https:" + value
     value = urljoin("https://steamcommunity.com/", value)
-    parsed = urlparse(value)
+    return value, urlparse(value)
+
+
+def safe_body_link(href):
+    """Terima hanya alamat web http atau https tanpa kredensial tertanam."""
+    value, parsed = parsed_community_url(href, 2048)
+    if parsed is None:
+        return ""
     if (
         parsed.hostname == "steamcommunity.com"
         and parsed.path.rstrip("/") == "/linkfilter"
@@ -373,13 +427,9 @@ PROFILE_PATH_RE = re.compile(
 
 def safe_profile_url(href):
     """Terima hanya profil akun atau grup resmi Steam Community."""
-    value = html_lib.unescape(href or "").strip()
-    if not value or len(value) > 512 or re.search(r"[\s\x00-\x1f\x7f]", value):
+    _value, parsed = parsed_community_url(href, 512)
+    if parsed is None:
         return ""
-    if value.startswith("//"):
-        value = "https:" + value
-    value = urljoin("https://steamcommunity.com/", value)
-    parsed = urlparse(value)
     if (
         parsed.scheme != "https"
         or parsed.hostname != "steamcommunity.com"
@@ -397,12 +447,12 @@ def find_profile_url(node, preferred_text=""):
         return ""
     candidates = []
     nodes = [node] if getattr(node, "tag", "") == "a" else []
-    nodes.extend(find_all(node, lambda n: n.tag == "a"))
+    nodes.extend(find_all(node, by_tag("a")))
     for link in nodes:
         url = safe_profile_url(link.attrs.get("href", ""))
         if url:
-            candidates.append((re.sub(r"\s+", " ", node_text(link)).strip(), url))
-    preferred = re.sub(r"\s+", " ", preferred_text or "").strip().lower()
+            candidates.append((clean_space(node_text(link)), url))
+    preferred = clean_space(preferred_text).lower()
     if preferred:
         for text, url in candidates:
             if text.lower() == preferred:
@@ -410,23 +460,24 @@ def find_profile_url(node, preferred_text=""):
     return candidates[0][1] if candidates else ""
 
 
+BODY_LINK_EXCLUSIONS = (
+    "commentthread_comment", "commentthread_entry",
+    "blotter_voters_names", "found_helpful",
+)
+GAME_REF_EXCLUSIONS = (
+    "commentthread_comment", "commentthread_entry", "blotter_daily_rollup",
+)
+
+
 def parse_body_links(body_nodes):
     """Ambil label dan tujuan link asli dari caption status atau pengumuman."""
     links = []
     seen = set()
     for holder in body_nodes:
-        for link in find_all(holder, lambda n: n.tag == "a"):
-            if has_ancestor_class(
-                link,
-                (
-                    "commentthread_comment",
-                    "commentthread_entry",
-                    "blotter_voters_names",
-                    "found_helpful",
-                ),
-            ):
+        for link in find_all(holder, by_tag("a")):
+            if has_ancestor_class(link, BODY_LINK_EXCLUSIONS):
                 continue
-            text = re.sub(r"\s+", " ", node_text(link)).strip()[:500]
+            text = clean_space(node_text(link))[:500]
             url = safe_body_link(link.attrs.get("href", ""))
             if not text or not url:
                 continue
@@ -440,15 +491,6 @@ def parse_body_links(body_nodes):
     return links
 
 
-def has_ancestor_class(node, names):
-    cur = node
-    while cur is not None:
-        if any(cur.has_class(name) for name in names):
-            return True
-        cur = cur.parent
-    return False
-
-
 def parse_game_refs(block):
     """Ambil referensi game yang benar benar membawa appid Steam."""
     refs = {}
@@ -457,36 +499,22 @@ def parse_game_refs(block):
     def add(appid, name=""):
         if not appid or not appid.isdigit():
             return
-        clean_name = re.sub(r"\s+", " ", name or "").strip()[:160]
+        clean_name = clean_space(name, 160)
         if appid not in refs:
             refs[appid] = {"appid": appid, "name": clean_name}
             order.append(appid)
         elif clean_name and not refs[appid]["name"]:
             refs[appid]["name"] = clean_name
 
-    for link in find_all(block, lambda n: n.tag == "a"):
-        if has_ancestor_class(
-            link,
-            (
-                "commentthread_comment",
-                "commentthread_entry",
-                "blotter_daily_rollup",
-            ),
-        ):
+    for link in find_all(block, by_tag("a")):
+        if has_ancestor_class(link, GAME_REF_EXCLUSIONS):
             continue
         appid = appid_from_href(link.attrs.get("href", ""))
         if appid:
             add(appid, node_text(link))
 
-    for img in find_all(block, lambda n: n.tag == "img"):
-        if has_ancestor_class(
-            img,
-            (
-                "commentthread_comment",
-                "commentthread_entry",
-                "blotter_daily_rollup",
-            ),
-        ):
+    for img in find_all(block, by_tag("img")):
+        if has_ancestor_class(img, GAME_REF_EXCLUSIONS):
             continue
         src = img_candidate(img)
         if "capsule" in src:
@@ -504,18 +532,14 @@ def avatar_src(node):
     """
     if node is None:
         return ""
-    for source in find_all(node, lambda n: n.tag == "source"):
+    for source in find_all(node, by_tag("source")):
         if inside_avatar_frame(source):
             continue
         if "prefers-reduced-motion" not in source.attrs.get("media", ""):
             continue
-        srcset = source.attrs.get("srcset", "").strip()
-        if srcset:
-            first = srcset.split(",", 1)[0].strip().split()
-            if first:
-                candidate = safe_image(first[0])
-                if candidate:
-                    return candidate
+        candidate = srcset_candidate(source)
+        if candidate:
+            return candidate
     return img_src(node)
 
 
@@ -546,6 +570,15 @@ def rich_segments(node):
             rec(child, next_strong, next_appid, next_profile_url)
 
     rec(node)
+
+    def make_segment(text, strong, appid="", profile_url=""):
+        segment = {"text": text, "strong": strong}
+        if appid:
+            segment["appid"] = appid
+        if profile_url:
+            segment["profileUrl"] = profile_url
+        return segment
+
     segments = []
     for text, strong, appid, profile_url in raw:
         text = re.sub(r"\s+", " ", html_lib.unescape(text).replace("\xa0", " "))
@@ -559,12 +592,7 @@ def rich_segments(node):
         ):
             segments[-1]["text"] += text
         else:
-            segment = {"text": text, "strong": strong}
-            if appid:
-                segment["appid"] = appid
-            if profile_url:
-                segment["profileUrl"] = profile_url
-            segments.append(segment)
+            segments.append(make_segment(text, strong, appid, profile_url))
 
     cleaned = []
     for segment in segments:
@@ -581,12 +609,10 @@ def rich_segments(node):
         ):
             text = " " + text
         if text:
-            clean_segment = {"text": text, "strong": segment["strong"]}
-            if segment.get("appid"):
-                clean_segment["appid"] = segment["appid"]
-            if segment.get("profileUrl"):
-                clean_segment["profileUrl"] = segment["profileUrl"]
-            cleaned.append(clean_segment)
+            cleaned.append(make_segment(
+                text, segment["strong"],
+                segment.get("appid", ""), segment.get("profileUrl", ""),
+            ))
     if cleaned:
         cleaned[-1]["text"] = cleaned[-1]["text"].rstrip()
         cleaned = [segment for segment in cleaned if segment["text"]]
@@ -594,20 +620,20 @@ def rich_segments(node):
 
 
 def parse_daily_rollup(block):
-    rollup = find_first(block, lambda n: n.has_class("blotter_daily_rollup"))
+    rollup = find_first(block, by_class("blotter_daily_rollup"))
     if rollup is None:
         return []
     entries = []
     for line in find_all(
-        rollup, lambda n: n.has_class("blotter_daily_rollup_line")
+        rollup, by_class("blotter_daily_rollup_line")
     ):
         avatar_holder = find_first(
-            line, lambda n: n.has_class("blotter_rollup_avatar")
+            line, by_class("blotter_rollup_avatar")
         )
         avatar = avatar_src(avatar_holder)
         status = "offline"
         status_node = find_first(
-            line, lambda n: n.has_class("blotter_playerAvatarSmall")
+            line, by_class("blotter_playerAvatarSmall")
         )
         if status_node is not None:
             for candidate in ("in-game", "online", "offline"):
@@ -631,7 +657,7 @@ def parse_daily_rollup(block):
         )
 
         achievements = []
-        for img in find_all(line, lambda n: n.tag == "img"):
+        for img in find_all(line, by_tag("img")):
             if avatar_holder is not None and img in list(iter_nodes(avatar_holder)):
                 continue
             if inside_avatar_frame(img):
@@ -639,7 +665,7 @@ def parse_daily_rollup(block):
             src = img_candidate(img)
             if not src or src == avatar:
                 continue
-            title = re.sub(r"\s+", " ", img.attrs.get("title", "")).strip()
+            title = clean_space(img.attrs.get("title", ""))
             achievements.append({"src": src, "title": title[:240]})
         profile_url = find_profile_url(avatar_holder, author) or next(
             (
@@ -664,15 +690,15 @@ def parse_daily_rollup(block):
 
 def parse_comments(block):
     comments = []
-    for comment in find_all(block, lambda n: n.has_class("commentthread_comment")):
+    for comment in find_all(block, by_class("commentthread_comment")):
         author_node = find_first(
-            comment, lambda n: n.has_class("commentthread_author_link")
+            comment, by_class("commentthread_author_link")
         )
         text_node = find_first(
-            comment, lambda n: n.has_class("commentthread_comment_text")
+            comment, by_class("commentthread_comment_text")
         )
         time_nodes = find_all(
-            comment, lambda n: n.has_class("commentthread_comment_timestamp")
+            comment, by_class("commentthread_comment_timestamp")
         )
         time_text = ""
         for tn in time_nodes:
@@ -680,7 +706,7 @@ def parse_comments(block):
             if t:
                 time_text = t
         avatar_node = find_first(
-            comment, lambda n: n.has_class("commentthread_comment_avatar")
+            comment, by_class("commentthread_comment_avatar")
         )
         comment_author = node_text(author_node) if author_node else ""
         comment_id = ""
@@ -688,7 +714,7 @@ def parse_comments(block):
         if id_match:
             comment_id = id_match.group(1)
         delete_comment = None
-        for node in find_all(comment, lambda n: n.tag == "a"):
+        for node in find_all(comment, by_tag("a")):
             target = " ".join(
                 str(node.attrs.get(name, "")) for name in ("href", "onclick")
             )
@@ -720,7 +746,7 @@ def parse_comments(block):
 
 def parse_vote_count(text):
     """Ambil angka voters dari teks Steam Indonesia atau Inggris."""
-    value = re.sub(r"\s+", " ", text or "").strip()
+    value = clean_space(text)
     if not value:
         return None
     lowered = value.lower()
@@ -746,7 +772,7 @@ GENERIC_VOTERS_RE = re.compile(
 
 
 def is_generic_voters_text(text):
-    value = re.sub(r"\s+", " ", text or "").strip()
+    value = clean_space(text)
     return bool(GENERIC_VOTERS_RE.fullmatch(value))
 
 
@@ -771,7 +797,7 @@ def clean_group_announcement_body(body):
 
 
 def parse_block(block, index):
-    author_block = find_first(block, lambda n: n.has_class("blotter_author_block"))
+    author_block = find_first(block, by_class("blotter_author_block"))
     author = ""
     avatar = ""
     profile_url = ""
@@ -780,7 +806,7 @@ def parse_block(block, index):
     daily = parse_daily_rollup(block)
     if author_block is not None:
         avatar_holder = find_first(
-            author_block, lambda n: n.has_class("blotter_avatar_holder")
+            author_block, by_class("blotter_avatar_holder")
         )
         avatar = avatar_src(avatar_holder)
         headline = node_text(author_block)
@@ -792,7 +818,7 @@ def parse_block(block, index):
         )
     if not headline:
         group_header = find_first(
-            block, lambda n: n.has_class("blotter_group_announcement_header_text")
+            block, by_class("blotter_group_announcement_header_text")
         )
         if group_header is not None:
             is_group_announcement = True
@@ -802,7 +828,7 @@ def parse_block(block, index):
             # Memindai seluruh blok akan menemukan avatar akun sendiri
             # pada kotak komentar lebih dulu lewat source reduced motion.
             group_avatar_holder = find_first(
-                block, lambda n: n.has_class("blotter_group_container")
+                block, by_class("blotter_group_container")
             )
             avatar = avatar_src(group_avatar_holder)
             if not avatar and group_header.parent is not None:
@@ -818,25 +844,23 @@ def parse_block(block, index):
         avatar = daily[0].get("avatar", "")
 
     workshop_item = find_first(
-        block, lambda n: n.has_class("blotter_workshopitem")
+        block, by_class("blotter_workshopitem")
     )
     is_artwork = bool(
         workshop_item is not None and workshop_item.has_class("artwork")
     )
     title_node = find_first(
-        block, lambda n: n.has_class("blotter_workshopitem_title")
+        block, by_class("blotter_workshopitem_title")
     )
     description_node = find_first(
-        block, lambda n: n.has_class("blotter_workshopitem_description")
+        block, by_class("blotter_workshopitem_description")
     )
     item_title = node_text(title_node)[:600] if title_node else ""
     item_description = (
         node_text(description_node)[:3000] if description_node else ""
     )
 
-    images = []
-    image_kinds = []
-    image_appids = []
+    image_entries = []
 
     def holder_appid(holder, src):
         cur = holder
@@ -846,7 +870,7 @@ def parse_block(block, index):
                 if appid:
                     return appid
             cur = cur.parent
-        link = find_first(holder, lambda n: n.tag == "a")
+        link = find_first(holder, by_tag("a"))
         if link is not None:
             appid = appid_from_href(link.attrs.get("href", ""))
             if appid:
@@ -861,19 +885,15 @@ def parse_block(block, index):
     ):
         for holder in find_all(block, lambda n, c=cls: n.has_class(c)):
             src = img_src(holder)
-            if src and src != avatar and src not in images:
-                images.append(src)
-                image_kinds.append(kind)
-                image_appids.append(holder_appid(holder, src))
-    if not images:
-        for img in find_all(block, lambda n: n.tag == "img"):
+            if src and src != avatar and src not in [e[0] for e in image_entries]:
+                image_entries.append((src, kind, holder_appid(holder, src)))
+    if not image_entries:
+        for img in find_all(block, by_tag("img")):
             if inside_avatar_frame(img):
                 continue
             src = img_candidate(img)
-            if src and "capsule" in src and src not in images:
-                images.append(src)
-                image_kinds.append("game")
-                image_appids.append(holder_appid(img, src))
+            if src and "capsule" in src and src not in [e[0] for e in image_entries]:
+                image_entries.append((src, "game", holder_appid(img, src)))
 
     body_parts = []
     body_nodes = []
@@ -887,7 +907,7 @@ def parse_block(block, index):
         "responsive_body_text",
     ):
         for node in find_all(block, lambda n, c=cls: n.has_class(c)):
-            if find_first(node, lambda n: n.has_class("commentthread_comment")):
+            if find_first(node, by_class("commentthread_comment")):
                 continue
             text = node_text(
                 node,
@@ -906,9 +926,9 @@ def parse_block(block, index):
         body_nodes = [description_node] if description_node is not None else []
     body_links = parse_body_links(body_nodes)
 
-    voters_node = find_first(block, lambda n: n.has_class("blotter_voters_names"))
+    voters_node = find_first(block, by_class("blotter_voters_names"))
     voters = node_text(voters_node) if voters_node else ""
-    helpful_node = find_first(block, lambda n: n.has_class("found_helpful"))
+    helpful_node = find_first(block, by_class("found_helpful"))
     helpful_text = node_text(helpful_node) if helpful_node else ""
     if not voters and helpful_text:
         voters = helpful_text
@@ -999,6 +1019,9 @@ def parse_block(block, index):
         except ValueError:
             comment_count = 0
 
+    images = [entry[0] for entry in image_entries]
+    image_kinds = [entry[1] for entry in image_entries]
+    image_appids = [entry[2] for entry in image_entries]
     return {
         "key": f"{index}-{thread or (vote_action or {}).get('id', '')}-{headline[:40]}",
         "author": author[:120],
@@ -1028,7 +1051,7 @@ def parse_block(block, index):
 def parse_blotter(blotter_html):
     parser = DOMParser()
     parser.feed(blotter_html or "")
-    blocks = find_all(parser.root, lambda n: n.has_class("blotter_block"))
+    blocks = find_all(parser.root, by_class("blotter_block"))
     items = []
     for i, block in enumerate(blocks):
         item = parse_block(block, i)
@@ -1078,106 +1101,85 @@ ACTION_JS = """
   const action = %ACTION%;
   const sid = (typeof g_sessionID !== 'undefined') ? g_sessionID : '';
   const post = async (url, params) => {
-    const body = new URLSearchParams(params);
     const r = await fetch(url, {method:'POST', credentials:'include',
       headers:{'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded; charset=UTF-8'},
-      body: body.toString()});
+      body:new URLSearchParams(params).toString()});
     const t = await r.text();
     let j = null;
     try { j = JSON.parse(t); } catch (e) {}
     return {status:r.status, json:j, text:t.slice(0,300)};
   };
+  const code = res => res.json && Object.prototype.hasOwnProperty.call(res.json, 'success')
+    ? res.json.success : null;
+  const strictOk = res => res.status === 200 && (code(res) === true || code(res) === 1);
+  const message = res => res.json && (res.json.message || res.json.error)
+    ? String(res.json.message || res.json.error).slice(0,300) : '';
+  const total = res => res.json && typeof res.json.total_count === 'number'
+    ? res.json.total_count : null;
+  const threadPath = (value, verb) => {
+    const parts = value.split('_');
+    return '/comment/' + parts[0] + '/' + verb + '/' + parts[1] + '/' +
+      parts.slice(2).join('_') + '/';
+  };
+  const voteResult = (res, ok, extra = {}) => JSON.stringify(
+    {ok, status:res.status, voted:action.voted, ...extra});
+  const actionResult = (res, extra = {}) => JSON.stringify(
+    {ok:strictOk(res), status:res.status, successCode:code(res),
+     message:message(res), ...extra});
   try {
     if (action.kind === 'vote_thread') {
-      const parts = action.id.split('_');
-      const type = parts[0];
-      const owner = parts[1];
-      const gid = parts.slice(2).join('_');
-      const res = await post('/comment/' + type + '/voteup/' + owner + '/' + gid + '/',
+      const res = await post(threadPath(action.id, 'voteup'),
         {sessionid:sid, vote:action.voted ? '1' : '0', count:'6', newestfirstpagination:'true'});
-      const ok = res.status === 200 && !!(res.json && res.json.success);
-      return JSON.stringify({
-        ok,
-        status:res.status,
-        voted:action.voted,
+      return voteResult(res, res.status === 200 && !!(res.json && res.json.success), {
         upvotes:res.json && typeof res.json.upvotes === 'number' ? res.json.upvotes : null,
-        voters:res.json && typeof res.json.votetext === 'string' ? res.json.votetext : null
+        voters:res.json && typeof res.json.votetext === 'string' ? res.json.votetext : null,
       });
     }
     if (action.kind === 'vote_publishedfile') {
-      const endpoint = action.voted ? '/sharedfiles/voteup' : '/sharedfiles/votedown';
-      const res = await post(endpoint, {sessionid:sid, id:action.id});
-      const ok = res.status === 200 && !!(res.json && (res.json.success === 1 || res.json.success === true));
-      return JSON.stringify({ok, status:res.status, voted:action.voted});
+      const res = await post(action.voted ? '/sharedfiles/voteup' : '/sharedfiles/votedown',
+        {sessionid:sid, id:action.id});
+      return voteResult(res, strictOk(res));
     }
     if (action.kind === 'vote_announcement') {
-      const res = await post(action.url + action.id, {
-        sessionid:sid,
-        voteup:String(action.voted),
-        clanid:action.clan
-      });
-      const ok = res.status === 200 && (!res.json || res.json.success === 1 || res.json.success === true);
-      return JSON.stringify({ok, status:res.status, voted:action.voted});
+      const res = await post(action.url + action.id,
+        {sessionid:sid, voteup:String(action.voted), clanid:action.clan});
+      return voteResult(res, res.status === 200 &&
+        (!res.json || code(res) === 1 || code(res) === true));
     }
     if (action.kind === 'vote_review') {
-      const res = await post('/userreviews/rate/' + action.id, {
-        sessionid:sid,
-        rateup:String(action.voted)
-      });
-      const ok = res.status === 200 && !!(res.json && (res.json.success === 1 || res.json.success === true));
-      return JSON.stringify({ok, status:res.status, voted:action.voted});
+      const res = await post('/userreviews/rate/' + action.id,
+        {sessionid:sid, rateup:String(action.voted)});
+      return voteResult(res, strictOk(res));
     }
     if (action.kind === 'comment') {
-      const parts = action.thread.split('_');
-      const type = parts[0];
-      const owner = parts[1];
-      const gid = parts.slice(2).join('_');
-      const res = await post('/comment/' + type + '/post/' + owner + '/' + gid + '/',
+      const res = await post(threadPath(action.thread, 'post'),
         {sessionid:sid, comment:action.text, count:'6', newestfirstpagination:'true', feature2:'-1'});
-      const successCode = res.json && Object.prototype.hasOwnProperty.call(res.json, 'success')
-        ? res.json.success : null;
-      const ok = res.status === 200 && (successCode === true || successCode === 1);
-      return JSON.stringify({ok, status:res.status, successCode,
-        html:ok && res.json ? String(res.json.comments_html || '').slice(0, 500000) : '',
-        totalCount:res.json && typeof res.json.total_count === 'number' ? res.json.total_count : null,
-        message: res.json && (res.json.message || res.json.error)
-          ? String(res.json.message || res.json.error).slice(0,300) : ''});
+      return actionResult(res, {
+        html:strictOk(res) && res.json ? String(res.json.comments_html || '').slice(0, 500000) : '',
+        totalCount:total(res),
+      });
     }
     if (action.kind === 'delete_comment') {
-      const parts = action.thread.split('_');
-      const type = parts[0];
-      const owner = parts[1];
-      const gid = parts.slice(2).join('_');
-      const res = await post('/comment/' + type + '/delete/' + owner + '/' + gid + '/',
+      const res = await post(threadPath(action.thread, 'delete'),
         {sessionid:sid, gidcomment:String(action.id), start:'0', count:'6',
          newestfirstpagination:'true', feature2:'-1'});
-      const successCode = res.json && Object.prototype.hasOwnProperty.call(res.json, 'success')
-        ? res.json.success : null;
-      const ok = res.status === 200 && (successCode === true || successCode === 1);
-      return JSON.stringify({ok, status:res.status, successCode,
-        totalCount:res.json && typeof res.json.total_count === 'number' ? res.json.total_count : null,
-        message: res.json && (res.json.message || res.json.error)
-          ? String(res.json.message || res.json.error).slice(0,300) : ''});
+      return actionResult(res, {totalCount:total(res)});
     }
     if (action.kind === 'delete_status') {
       const res = await post(action.url, {sessionid:sid, postid:String(action.postid)});
-      const successCode = res.json && Object.prototype.hasOwnProperty.call(res.json, 'success')
-        ? res.json.success : null;
-      const ok = res.status === 200 && (successCode === true || successCode === 1);
-      return JSON.stringify({ok, status:res.status, successCode,
-        message: res.json && (res.json.message || res.json.error)
-          ? String(res.json.message || res.json.error).slice(0,300) : ''});
+      return actionResult(res);
     }
     if (action.kind === 'status') {
-      const profileCandidates = [];
+      const candidates = [];
       const profileBlock = document.querySelector('.profile_link_block');
       if (profileBlock) {
-        profileBlock.querySelectorAll('a[href]').forEach(link => profileCandidates.push(link.href));
+        profileBlock.querySelectorAll('a[href]').forEach(link => candidates.push(link.href));
       }
-      document.querySelectorAll('.blotter_poststatus_avatar a[href]').forEach(link => profileCandidates.push(link.href));
-      profileCandidates.push(location.href);
+      document.querySelectorAll('.blotter_poststatus_avatar a[href]')
+        .forEach(link => candidates.push(link.href));
+      candidates.push(location.href);
       let endpoint = '';
-      for (const candidate of profileCandidates) {
+      for (const candidate of candidates) {
         try {
           const url = new URL(candidate, location.href);
           if (url.origin !== 'https://steamcommunity.com') continue;
@@ -1194,16 +1196,10 @@ ACTION_JS = """
       }
       const res = await post(endpoint,
         {sessionid:sid, status_text:action.text, appid:String(action.appid || 0)});
-      const successCode = res.json && Object.prototype.hasOwnProperty.call(res.json, 'success')
-        ? res.json.success : null;
-      const ok = res.status === 200 && (successCode === true || successCode === 1);
       const html = res.json
         ? String(res.json.blotter_html || res.json.html || res.json.status_html || res.json.post_html || '')
         : '';
-      return JSON.stringify({ok, status:res.status, successCode,
-        html:ok ? html.slice(0, 500000) : '',
-        message: res.json && (res.json.message || res.json.error)
-          ? String(res.json.message || res.json.error).slice(0,300) : ''});
+      return actionResult(res, {html:strictOk(res) ? html.slice(0, 500000) : ''});
     }
     return JSON.stringify({ok:false, message:'aksi tidak dikenal'});
   } catch (e) {
@@ -1221,31 +1217,7 @@ def curl_avatar_data_uri(url):
     if not safe_image(url):
         return url
     try:
-        proc = subprocess.run(
-            [
-                "curl",
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--max-time",
-                "10",
-                "--max-filesize",
-                "262144",
-                "--proto",
-                "=https",
-                "--tlsv1.2",
-                "--user-agent",
-                "Mozilla/5.0",
-                "--referer",
-                "https://steamcommunity.com/",
-                url,
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=15,
-            check=False,
-        )
+        proc = curl_bytes(url, 262144, "https://steamcommunity.com/")
         data = proc.stdout
         if proc.returncode != 0 or not 0 < len(data) <= 262144:
             decky.logger.warning(
@@ -1331,19 +1303,16 @@ def avatar_data_uri(url):
 
 
 async def inline_avatars(items):
-    urls = []
+    slots = []
     for item in items:
-        if item.get("avatar"):
-            urls.append(item["avatar"])
-        for comment in item.get("comments", []):
-            if comment.get("avatar"):
-                urls.append(comment["avatar"])
+        slots.append((item, "avatar"))
+        slots.extend((comment, "avatar") for comment in item.get("comments", []))
         for entry in item.get("daily", []):
-            if entry.get("avatar"):
-                urls.append(entry["avatar"])
-            for achievement in entry.get("achievements", []):
-                if achievement.get("src"):
-                    urls.append(achievement["src"])
+            slots.append((entry, "avatar"))
+            slots.extend(
+                (achievement, "src") for achievement in entry.get("achievements", [])
+            )
+    urls = [owner.get(key) for owner, key in slots if owner.get(key)]
     unique = list(dict.fromkeys(urls))
     if not unique:
         return items
@@ -1351,59 +1320,48 @@ async def inline_avatars(items):
         *(asyncio.to_thread(avatar_data_uri, url) for url in unique)
     )
     mapping = dict(zip(unique, converted))
-    for item in items:
-        if item.get("avatar") in mapping:
-            item["avatar"] = mapping[item["avatar"]]
-        for comment in item.get("comments", []):
-            if comment.get("avatar") in mapping:
-                comment["avatar"] = mapping[comment["avatar"]]
-        for entry in item.get("daily", []):
-            if entry.get("avatar") in mapping:
-                entry["avatar"] = mapping[entry["avatar"]]
-            for achievement in entry.get("achievements", []):
-                if achievement.get("src") in mapping:
-                    achievement["src"] = mapping[achievement["src"]]
+    for owner, key in slots:
+        if owner.get(key) in mapping:
+            owner[key] = mapping[owner[key]]
     return items
-
-
-
-def steam_success(value):
-    """Steam memakai kode numerik lain untuk gagal, jadi jangan truthy."""
-    return value is True or (type(value) is int and value == 1)
 
 
 def clean_action_message(value):
     text = re.sub(r"<[^>]+>", " ", str(value or ""))
-    return re.sub(r"\s+", " ", html_lib.unescape(text)).strip()[:300]
+    return clean_space(html_lib.unescape(text), 300)
+
+
+def steam_language(language):
+    return "indonesian" if language == "id" else "english"
+
+
+def read_pattern(path, pattern, limit=-1, flags=0):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            match = re.search(pattern, fh.read(limit), flags)
+        return match.group(1) if match else ""
+    except Exception:
+        return ""
 
 
 def system_language():
     """Bahasa sistem SteamOS atau Steam, dibatasi Indonesia dan English."""
-    candidates = []
-    for path in (
-        os.path.expanduser("~/.steam/registry.vdf"),
-        os.path.expanduser("~/.local/share/Steam/registry.vdf"),
-        os.path.expanduser("~/.local/share/Steam/config/config.vdf"),
-    ):
-        try:
-            with open(path, encoding="utf-8", errors="replace") as fh:
-                match = re.search(
-                    r'"Language"\s+"([A-Za-z_]+)"', fh.read(262144), re.I
-                )
-            if match:
-                candidates.append(match.group(1))
-        except Exception:
-            pass
+    candidates = [
+        read_pattern(
+            os.path.expanduser(path), r'"Language"\s+"([A-Za-z_]+)"', 262144, re.I
+        )
+        for path in (
+            "~/.steam/registry.vdf",
+            "~/.local/share/Steam/registry.vdf",
+            "~/.local/share/Steam/config/config.vdf",
+        )
+    ]
     candidates.extend(
         os.environ.get(name, "") for name in ("LANGUAGE", "LC_ALL", "LANG")
     )
-    try:
-        with open("/etc/locale.conf", encoding="utf-8", errors="replace") as fh:
-            match = re.search(r"^LANG=([^\s]+)", fh.read(), re.M)
-        if match:
-            candidates.append(match.group(1).strip("\"'"))
-    except Exception:
-        pass
+    locale = read_pattern("/etc/locale.conf", r"^LANG=([^\s]+)", flags=re.M)
+    if locale:
+        candidates.append(locale.strip("\"'"))
     for candidate in candidates:
         value = str(candidate or "").strip().lower().replace("-", "_")
         if value.startswith(("indonesian", "id_", "id.", "in_", "in.")) or value in (
@@ -1436,7 +1394,7 @@ def _fetch_app_icons(appids, language="id"):
         payload = {
             "ids": [{"appid": int(appid)} for appid in wanted[:60]],
             "context": {
-                "language": "indonesian" if language == "id" else "english",
+                "language": steam_language(language),
                 "country_code": "ID",
             },
             "data_request": {"include_assets": True},
@@ -1445,47 +1403,11 @@ def _fetch_app_icons(appids, language="id"):
             {"input_json": json.dumps(payload, separators=(",", ":"))}
         )
         url = f"https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?{params}"
-        raw = b""
-        try:
-            request = urllib.request.Request(
-                url,
-                headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-            )
-            with urllib.request.urlopen(request, timeout=10) as response:
-                raw = response.read(1048577)
-        except Exception as exc:
-            decky.logger.warning(
-                "Ikon persegi Steam gagal lewat urllib, %s, memakai curl",
-                type(exc).__name__,
-            )
-            try:
-                proc = subprocess.run(
-                    [
-                        "curl",
-                        "--fail",
-                        "--silent",
-                        "--show-error",
-                        "--location",
-                        "--max-time",
-                        "10",
-                        "--max-filesize",
-                        "1048576",
-                        "--proto",
-                        "=https",
-                        "--tlsv1.2",
-                        "--user-agent",
-                        "Mozilla/5.0",
-                        url,
-                    ],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    timeout=15,
-                    check=False,
-                )
-                if proc.returncode == 0:
-                    raw = proc.stdout
-            except Exception:
-                raw = b""
+        raw = fetch_bytes(
+            url, 1048576,
+            {"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+            "Ikon persegi Steam gagal lewat urllib, %s, memakai curl",
+        )
         found = {}
         if 0 < len(raw) <= 1048576:
             try:
@@ -1520,23 +1442,29 @@ def _fetch_app_icons(appids, language="id"):
     return {str(appid): _APP_ICON_CACHE.get(str(appid), "") for appid in appids}
 
 
-async def enrich_tag_apps(apps, language="id"):
+def clean_tag_apps(apps, limit, id_key="appid", source=None):
     clean = []
     seen = set()
     for app in apps if isinstance(apps, list) else []:
         if not isinstance(app, dict):
             continue
-        appid = str(app.get("appid") or "")
-        name = re.sub(r"\s+", " ", str(app.get("name") or "")).strip()[:160]
+        appid = str(app.get(id_key) or "")
+        name = clean_space(app.get("name"), 160)
         if not appid.isdigit() or not name or appid in seen:
             continue
         seen.add(appid)
         entry = {"appid": appid, "name": name}
-        if app.get("source"):
-            entry["source"] = str(app["source"])[:40]
+        entry_source = source or app.get("source")
+        if entry_source:
+            entry["source"] = str(entry_source)[:40]
         clean.append(entry)
-        if len(clean) >= 60:
+        if len(clean) >= limit:
             break
+    return clean
+
+
+async def enrich_tag_apps(apps, language="id"):
+    clean = clean_tag_apps(apps, 60)
     if clean:
         icons = await asyncio.to_thread(
             _fetch_app_icons, [app["appid"] for app in clean], language
@@ -1551,6 +1479,23 @@ class Plugin:
     def __init__(self):
         self._analog_tokens = set()
         self._analog_task = None
+
+    @staticmethod
+    def _close_fd(fd):
+        try:
+            os.close(fd)
+        except Exception:
+            pass
+
+    async def _cancel_analog_task(self):
+        task = self._analog_task
+        self._analog_task = None
+        if task:
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
 
     @staticmethod
     def _analog_devices():
@@ -1588,10 +1533,7 @@ class Plugin:
                     wanted = set(self._analog_devices())
                     for path in list(handles):
                         if path not in wanted:
-                            try:
-                                os.close(handles.pop(path))
-                            except Exception:
-                                pass
+                            self._close_fd(handles.pop(path))
                             states.pop(path, None)
                     for path in wanted:
                         if path not in handles:
@@ -1621,10 +1563,7 @@ class Plugin:
                     except BlockingIOError:
                         pass
                     except Exception:
-                        try:
-                            os.close(fd)
-                        except Exception:
-                            pass
+                        self._close_fd(fd)
                         handles.pop(path, None)
                         states.pop(path, None)
                         changed = True
@@ -1646,10 +1585,7 @@ class Plugin:
                 await asyncio.sleep(0.008 if handles else 0.25)
         finally:
             for fd in handles.values():
-                try:
-                    os.close(fd)
-                except Exception:
-                    pass
+                self._close_fd(fd)
             try:
                 await decky.emit(
                     "friend-activity-analog",
@@ -1668,14 +1604,8 @@ class Plugin:
                 self._analog_task = asyncio.create_task(self._analog_loop())
         else:
             self._analog_tokens.discard(token)
-            if not self._analog_tokens and self._analog_task:
-                task = self._analog_task
-                self._analog_task = None
-                task.cancel()
-                try:
-                    await task
-                except asyncio.CancelledError:
-                    pass
+            if not self._analog_tokens:
+                await self._cancel_analog_task()
         return {"ok": True, "active": bool(self._analog_tokens)}
 
     async def _eval_in_community(self, expr, timeout=35):
@@ -1706,20 +1636,26 @@ class Plugin:
             )
         )
 
+    @classmethod
+    def _clean_settings(cls, values, base):
+        clean = dict(base)
+        if isinstance(values, dict):
+            if values.get("language") in ("system", "id", "en"):
+                clean["language"] = values["language"]
+            if cls._valid_qam_position(values.get("qamPosition")):
+                clean["qamPosition"] = values["qamPosition"]
+            if "qamTab" in values:
+                clean["qamTab"] = bool(values["qamTab"])
+        return clean
+
     async def get_settings(self):
         defaults = {"language": "system", "qamTab": True, "qamPosition": "last"}
         try:
             with open(self._settings_path(), encoding="utf-8") as fh:
                 saved = json.load(fh)
-            if isinstance(saved, dict):
-                defaults.update({k: saved[k] for k in defaults if k in saved})
         except Exception:
-            pass
-        if defaults["language"] not in ("system", "id", "en"):
-            defaults["language"] = "system"
-        if not self._valid_qam_position(defaults["qamPosition"]):
-            defaults["qamPosition"] = "last"
-        defaults["qamTab"] = bool(defaults["qamTab"])
+            saved = None
+        defaults = self._clean_settings(saved, defaults)
         detected = system_language()
         defaults["systemLanguage"] = detected
         defaults["resolvedLanguage"] = (
@@ -1729,18 +1665,11 @@ class Plugin:
 
     async def set_settings(self, settings):
         current = await self.get_settings()
-        clean = {
+        clean = self._clean_settings(settings, {
             "language": current["language"],
             "qamTab": current["qamTab"],
             "qamPosition": current["qamPosition"],
-        }
-        if isinstance(settings, dict):
-            if settings.get("language") in ("system", "id", "en"):
-                clean["language"] = settings["language"]
-            if self._valid_qam_position(settings.get("qamPosition")):
-                clean["qamPosition"] = settings["qamPosition"]
-            if "qamTab" in settings:
-                clean["qamTab"] = bool(settings["qamTab"])
+        })
         path = self._settings_path()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
@@ -1752,7 +1681,7 @@ class Plugin:
         start = str(start or "")
         if start and not start.isdigit():
             return {"ok": False, "message": "penanda halaman tidak valid"}
-        lang = "indonesian" if language == "id" else "english"
+        lang = steam_language(language)
         expr = FEED_JS.replace("%START%", json.dumps(start)).replace(
             "%LANG%", json.dumps(lang)
         )
@@ -1791,71 +1720,32 @@ class Plugin:
         cookie, token, atau sesi akun. Hasil katalog hanya pilihan appid,
         Steam Community tetap menentukan tag diterima saat status diposting.
         """
-        query = re.sub(r"\s+", " ", str(term or "")).strip()[:80]
+        query = clean_space(term, 80)
         if len(query) < 2:
             return {"ok": True, "apps": []}
-        lang = "indonesian" if language == "id" else "english"
+        lang = steam_language(language)
         params = urlencode({"term": query, "l": lang, "cc": "ID"})
         url = f"https://store.steampowered.com/api/storesearch/?{params}"
 
         def fetch():
-            try:
-                request = urllib.request.Request(
-                    url,
-                    headers={"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
-                )
-                with urllib.request.urlopen(request, timeout=10) as response:
-                    return response.read(262145)
-            except Exception as exc:
-                decky.logger.warning(
-                    "Pencarian katalog Steam gagal, %s, memakai curl",
-                    type(exc).__name__,
-                )
-            proc = subprocess.run(
-                [
-                    "curl",
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--location",
-                    "--max-time",
-                    "10",
-                    "--max-filesize",
-                    "262144",
-                    "--proto",
-                    "=https",
-                    "--tlsv1.2",
-                    "--user-agent",
-                    "Mozilla/5.0",
-                    url,
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=15,
-                check=False,
+            return fetch_bytes(
+                url, 262144,
+                {"User-Agent": "Mozilla/5.0", "Accept": "application/json"},
+                "Pencarian katalog Steam gagal, %s, memakai curl",
+                raise_on_curl=True,
             )
-            if proc.returncode != 0:
-                raise RuntimeError(f"curl pencarian Steam kode {proc.returncode}")
-            return proc.stdout
 
         try:
             raw = await asyncio.to_thread(fetch)
             if not 0 < len(raw) <= 262144:
                 return {"ok": False, "message": "hasil pencarian Steam terlalu besar", "apps": []}
             data = json.loads(raw.decode("utf-8", "replace"))
-            apps = []
-            seen = set()
-            for item in data.get("items", []) if isinstance(data, dict) else []:
-                if not isinstance(item, dict) or item.get("type") not in (None, "app"):
-                    continue
-                appid = str(item.get("id", ""))
-                name = re.sub(r"\s+", " ", str(item.get("name", ""))).strip()[:160]
-                if not appid.isdigit() or not name or appid in seen:
-                    continue
-                seen.add(appid)
-                apps.append({"appid": appid, "name": name, "source": "catalog"})
-                if len(apps) >= 20:
-                    break
+            items = data.get("items", []) if isinstance(data, dict) else []
+            apps = clean_tag_apps(
+                [item for item in items if isinstance(item, dict)
+                 and item.get("type") in (None, "app")],
+                20, id_key="id", source="catalog",
+            )
             return {"ok": True, "apps": await enrich_tag_apps(apps, language)}
         except Exception as exc:
             decky.logger.warning(
@@ -1947,8 +1837,13 @@ class Plugin:
         if raw is None:
             return {"ok": False, "message": "view Community belum siap"}
         result = json.loads(raw)
-        if kind == "status" and isinstance(result, dict):
+
+        def finish_message(fallback):
             result["message"] = clean_action_message(result.get("message", ""))
+            if not result.get("ok") and not result["message"]:
+                result["message"] = fallback
+
+        if kind == "status" and isinstance(result, dict):
             item = None
             verified = False
             if result.get("ok"):
@@ -1959,13 +1854,11 @@ class Plugin:
                     verified = True
                 else:
                     feed = await self.get_feed("", clean.get("language", "en"))
-                    wanted = re.sub(r"\s+", " ", clean["text"]).strip().lower()
+                    wanted = clean_space(clean["text"]).lower()
                     for candidate in feed.get("items", []) if feed.get("ok") else []:
-                        haystack = re.sub(
-                            r"\s+",
-                            " ",
-                            f"{candidate.get('headline', '')} {candidate.get('body', '')}",
-                        ).strip().lower()
+                        haystack = clean_space(
+                            f"{candidate.get('headline', '')} {candidate.get('body', '')}"
+                        ).lower()
                         if wanted and wanted in haystack:
                             item = candidate
                             verified = True
@@ -1976,8 +1869,7 @@ class Plugin:
                 result["verifiedInFeed"] = verified
             else:
                 result.pop("html", None)
-                if not result["message"]:
-                    result["message"] = "Steam menolak post status"
+            finish_message("Steam menolak post status")
             decky.logger.info(
                 "Friend Activity post status ok=%s http=%s success=%s appid=%s "
                 "panjang=%s kartu=%s terverifikasi=%s",
@@ -1990,7 +1882,6 @@ class Plugin:
                 verified,
             )
         if kind in ("comment", "delete_comment") and isinstance(result, dict):
-            result["message"] = clean_action_message(result.get("message", ""))
             if kind == "comment":
                 comments_html = str(result.pop("html", "") or "")
                 comment = None
@@ -1998,11 +1889,9 @@ class Plugin:
                     parser = DOMParser()
                     parser.feed(f"<div>{comments_html}</div>")
                     parsed_comments = parse_comments(parser.root)
-                    wanted = re.sub(r"\s+", " ", clean["text"]).strip().lower()
+                    wanted = clean_space(clean["text"]).lower()
                     for candidate in reversed(parsed_comments):
-                        candidate_text = re.sub(
-                            r"\s+", " ", candidate.get("text", "")
-                        ).strip().lower()
+                        candidate_text = clean_space(candidate.get("text", "")).lower()
                         if candidate_text == wanted:
                             comment = candidate
                             break
@@ -2013,10 +1902,10 @@ class Plugin:
                             avatar_data_uri, comment["avatar"]
                         )
                 result["comment"] = comment
-                if not result.get("ok") and not result["message"]:
-                    result["message"] = "Steam menolak mengirim komentar"
-            elif not result.get("ok") and not result["message"]:
-                result["message"] = "Steam menolak menghapus komentar"
+            finish_message(
+                "Steam menolak mengirim komentar" if kind == "comment"
+                else "Steam menolak menghapus komentar"
+            )
             decky.logger.info(
                 "Friend Activity %s komentar ok=%s http=%s success=%s total=%s",
                 "kirim" if kind == "comment" else "hapus",
@@ -2026,9 +1915,7 @@ class Plugin:
                 result.get("totalCount"),
             )
         if kind == "delete_status" and isinstance(result, dict):
-            result["message"] = clean_action_message(result.get("message", ""))
-            if not result.get("ok") and not result["message"]:
-                result["message"] = "Steam menolak menghapus status"
+            finish_message("Steam menolak menghapus status")
             decky.logger.info(
                 "Friend Activity hapus status ok=%s http=%s success=%s",
                 bool(result.get("ok")),
@@ -2037,9 +1924,7 @@ class Plugin:
             )
         if isinstance(result, dict) and isinstance(result.get("voters"), str):
             voters = re.sub(r"<[^>]+>", "", result["voters"])
-            result["voters"] = re.sub(
-                r"\s+", " ", html_lib.unescape(voters)
-            ).strip()[:300]
+            result["voters"] = clean_space(html_lib.unescape(voters), 300)
         return result
 
     async def _main(self):
@@ -2047,11 +1932,5 @@ class Plugin:
 
     async def _unload(self):
         self._analog_tokens.clear()
-        if self._analog_task:
-            self._analog_task.cancel()
-            try:
-                await self._analog_task
-            except asyncio.CancelledError:
-                pass
-            self._analog_task = None
+        await self._cancel_analog_task()
         decky.logger.info("Friend Activity backend berhenti")

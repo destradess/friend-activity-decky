@@ -106,7 +106,11 @@ function BsGearFill (props) {
   return GenIcon({"attr":{"fill":"currentColor","viewBox":"0 0 16 16"},"child":[{"tag":"path","attr":{"d":"M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"},"child":[]}]})(props);
 }
 
-const PLUGIN_VERSION = "1.1.98";
+const AnyButton = DFL.DialogButtonSecondary;
+const AnyDropdown = DFL.DropdownItem;
+const AnyTextField = DFL.TextField;
+const AnyFocusable = DFL.Focusable;
+const PLUGIN_VERSION = "1.1.99";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -127,17 +131,13 @@ const STR = {
         searchGames: "Cari judul game di Steam", searching: "Mencari di katalog Steam...",
         noSearchResults: "Game tidak ditemukan",
         language: "Bahasa", systemLanguage: "Bahasa Sistem", qamTab: "Tab di QAM",
-        qamTabDesc: "Tampilkan tab sendiri di Quick Access Menu Steam",
-        qamPosition: "Urutan tab di QAM", posFirst: "Pertama", posSecond: "Kedua",
-        posThird: "Ketiga", posLast: "Terakhir",
+        qamPosition: "Urutan tab di QAM",
         moveUp: "Naikkan Friend Activity", moveDown: "Turunkan Friend Activity",
         toTop: "Ke atas", toBottom: "Ke bawah",
         tabNotifications: "Notifikasi", tabRemotePlay: "Remote Play",
         tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
         tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
         tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
-        posNote: "Posisi di antara tab plugin QAM, sesudah tab bawaan Steam. Tutup lalu buka lagi QAM supaya urutan baru terlihat.",
-        feedLangNote: "Bahasa label plugin dan feed mengikuti pilihan ini.",
         sent: "terkirim", failed: "gagal terkirim", status: "Status", comment: "Komentar", statusPendingFeed: "Status belum tampil di Beranda",
         deleteStatus: "Hapus status", deleteStatusTitle: "Hapus status ini?", deleteStatusBody: "Status akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteStatusFailed: "Status gagal dihapus",
         deleteComment: "Hapus komentar", deleteCommentTitle: "Hapus komentar ini?", deleteCommentBody: "Komentar akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteCommentFailed: "Komentar gagal dihapus", justNow: "Baru saja",
@@ -161,17 +161,13 @@ const STR = {
         searchGames: "Search Steam game titles", searching: "Searching the Steam catalog...",
         noSearchResults: "No games found",
         language: "Language", systemLanguage: "System language", qamTab: "QAM Tab",
-        qamTabDesc: "Show its own tab in the Steam Quick Access Menu",
-        qamPosition: "Tab order in QAM", posFirst: "First", posSecond: "Second",
-        posThird: "Third", posLast: "Last",
+        qamPosition: "Tab order in QAM",
         moveUp: "Move Friend Activity up", moveDown: "Move Friend Activity down",
         toTop: "To the top", toBottom: "To the bottom",
         tabNotifications: "Notifications", tabRemotePlay: "Remote Play",
         tabVoiceChat: "Voice Chat", tabFriends: "Friends",
         tabQuickSettings: "Quick settings", tabPerformance: "Performance",
         tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
-        posNote: "Position among QAM plugin tabs, after the built-in Steam tabs. Close and reopen QAM to see the new order.",
-        feedLangNote: "Plugin labels and the feed follow this choice.",
         sent: "sent", failed: "failed to send", status: "Status", comment: "Comment", statusPendingFeed: "Status is not showing in Home yet",
         deleteStatus: "Delete status", deleteStatusTitle: "Delete this status?", deleteStatusBody: "The status will be deleted from Steam and cannot be restored.", deleteStatusFailed: "Status could not be deleted",
         deleteComment: "Delete comment", deleteCommentTitle: "Delete this comment?", deleteCommentBody: "The comment will be deleted from Steam and cannot be restored.", deleteCommentFailed: "Comment could not be deleted", justNow: "Just now",
@@ -369,13 +365,16 @@ function qamComponentSource(value) {
         return "";
     return typeof value.type === "function" ? value.type.toString() : "";
 }
-function FriendQamColumn(props) {
+function useQamPlacementTick() {
     const [, setPlacementTick] = SP_REACT.useState(0);
     SP_REACT.useEffect(() => {
         const onPlacement = () => setPlacementTick((value) => value + 1);
         window.addEventListener("friend-activity-qam-placement", onPlacement);
         return () => window.removeEventListener("friend-activity-qam-placement", onPlacement);
     }, []);
+}
+function FriendQamColumn(props) {
+    useQamPlacementTick();
     const OriginalColumn = props.__friendActivityColumn;
     const { __friendActivityColumn, ...rest } = props;
     arrangeQamTabs(rest.tabs);
@@ -385,12 +384,7 @@ function friendInnerColumn(OriginalColumn) {
     let wrapped = qamInnerColumns.get(OriginalColumn);
     if (!wrapped) {
         wrapped = function FriendInnerColumn(props) {
-            const [, setPlacementTick] = SP_REACT.useState(0);
-            SP_REACT.useEffect(() => {
-                const onPlacement = () => setPlacementTick((value) => value + 1);
-                window.addEventListener("friend-activity-qam-placement", onPlacement);
-                return () => window.removeEventListener("friend-activity-qam-placement", onPlacement);
-            }, []);
+            useQamPlacementTick();
             arrangeQamTabs(props.tabs);
             return SP_JSX.jsx(OriginalColumn, { ...props });
         };
@@ -837,32 +831,111 @@ function destroyHiddenView() {
     hiddenView = null;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const FOCUS_RING = "0 0 0 2px rgba(255,255,255,0.92)";
+const FOCUS_BG = "rgba(26,159,255,0.16)";
+const SURFACE = "rgba(255,255,255,0.08)";
+const SMALL_TEXT = { fontSize: "12px", opacity: 0.8, padding: "8px 2px" };
+const ELLIPSIS = {
+    minWidth: 0,
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
+};
+const SETTINGS_LABEL = { fontSize: "13px", lineHeight: "18px" };
+const squareStyle = (size, radius = 4) => ({
+    width: `${size}px`,
+    height: `${size}px`,
+    borderRadius: `${radius}px`,
+    flexShrink: 0,
+});
+function useFocused() {
+    const [focused, setFocused] = SP_REACT.useState(false);
+    return {
+        focused,
+        onFocus: () => setFocused(true),
+        onBlur: () => setFocused(false),
+    };
+}
+function isVisibleElement(element) {
+    if (!element)
+        return false;
+    const rect = element.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+}
+function captureScrollers(start) {
+    const scrollers = [];
+    let node = start;
+    while (node) {
+        if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+            scrollers.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
+        }
+        node = node.parentElement;
+    }
+    return scrollers;
+}
+function restoreScrollers(scrollers) {
+    scrollers.forEach((entry) => {
+        if (entry.element.isConnected) {
+            entry.element.scrollTop = entry.top;
+            entry.element.scrollLeft = entry.left;
+        }
+    });
+}
+function scheduleRestore(restore, delays) {
+    delays.forEach((delay) => window.setTimeout(restore, delay));
+}
+function modalCss(className, width, extra = "") {
+    return `.${className} .DialogContent { width: ${width} !important; max-width: calc(100vw - 32px) !important; min-width: 0 !important; ${extra} box-sizing: border-box !important; } .${className} .DialogContent_InnerWidth, .${className} .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`;
+}
+function primaryButtonCss(className, extra = "") {
+    const button = `button.${className}.DialogButton.Secondary`;
+    return `${button} { ${extra} font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } ${button} span { font-weight: 700 !important; color: #ffffff !important; } ${button}:disabled, ${button}.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } ${button}:focus, ${button}:focus-visible, ${button}.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; }`;
+}
+function InlineLink(props) {
+    const focus = useFocused();
+    const linkRef = SP_REACT.useRef(null);
+    const open = (event) => {
+        props.onOpen(event?.currentTarget ||
+            linkRef.current ||
+            (document.activeElement instanceof HTMLElement
+                ? document.activeElement
+                : null));
+    };
+    return (SP_JSX.jsx(DFL.Focusable, { ref: (element) => {
+            linkRef.current = element;
+            props.onRef?.(element);
+        }, className: props.className, ...props.data, "aria-label": props.label, title: props.title, noFocusRing: true, onActivate: open, onClick: open, onFocus: focus.onFocus, onBlur: focus.onBlur, style: {
+            display: "inline-flex",
+            verticalAlign: "baseline",
+            padding: "1px 3px",
+            margin: "-1px -3px",
+            borderRadius: "5px",
+            cursor: "pointer",
+            boxShadow: focus.focused ? FOCUS_RING : "none",
+            background: focus.focused ? FOCUS_BG : "transparent",
+            ...(props.style || {}),
+        }, children: props.children }));
+}
 function Avatar(props) {
     const [failed, setFailed] = SP_REACT.useState(false);
     SP_REACT.useEffect(() => setFailed(false), [props.src]);
     const initial = (props.name || "?").trim().charAt(0).toUpperCase() || "?";
     if (!props.src || failed) {
         return (SP_JSX.jsx("div", { style: {
-                width: `${props.size}px`,
-                height: `${props.size}px`,
-                borderRadius: "4px",
+                ...squareStyle(props.size),
                 background: "rgba(255,255,255,0.14)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 fontWeight: 700,
                 fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
-                flexShrink: 0,
             }, children: initial }));
     }
     return (SP_JSX.jsx("img", { src: props.src, alt: "", onError: () => setFailed(true), style: {
-            width: `${props.size}px`,
-            height: `${props.size}px`,
-            borderRadius: "4px",
+            ...squareStyle(props.size),
             objectFit: "cover",
             display: "block",
-            flexShrink: 0,
-            background: "rgba(255,255,255,0.08)",
+            background: SURFACE,
         } }));
 }
 function activityText(item) {
@@ -975,22 +1048,17 @@ function SquareGameLogo(props) {
     const src = stage === 0 && props.iconUrl ? props.iconUrl : capsule;
     const showImage = Boolean(props.appid && src && stage < 2);
     return (SP_JSX.jsx("span", { style: {
-            width: `${props.size}px`,
-            height: `${props.size}px`,
-            flexShrink: 0,
+            ...squareStyle(props.size, props.radius ?? 6),
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
             overflow: "hidden",
-            borderRadius: `${props.radius ?? 6}px`,
             background: showImage ? "transparent" : "rgba(255,255,255,0.09)",
         }, children: showImage ? (SP_JSX.jsx("img", { src: src, alt: props.name || "", draggable: false, onError: () => setStage((value) => value + (props.iconUrl && value === 0 ? 1 : 2)), style: {
-                width: `${props.size}px`,
-                height: `${props.size}px`,
+                ...squareStyle(props.size, props.radius ?? 6),
                 display: "block",
                 objectFit: "cover",
                 objectPosition: "center",
-                borderRadius: `${props.radius ?? 6}px`,
             } })) : (SP_JSX.jsx(FaTag, { size: Math.max(14, Math.round(props.size * 0.44)) })) }));
 }
 function TagMenuLabel(props) {
@@ -1000,12 +1068,7 @@ function TagMenuLabel(props) {
             gap: "10px",
             minWidth: 0,
             width: "100%",
-        }, children: [SP_JSX.jsx(SquareGameLogo, { appid: props.app?.appid, iconUrl: props.app?.iconUrl, name: props.name, size: 32, radius: 16 }), SP_JSX.jsx("span", { style: {
-                    minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                }, children: props.name })] }));
+        }, children: [SP_JSX.jsx(SquareGameLogo, { appid: props.app?.appid, iconUrl: props.app?.iconUrl, name: props.name, size: 32, radius: 16 }), SP_JSX.jsx("span", { style: ELLIPSIS, children: props.name })] }));
 }
 function TagSearchModal(props) {
     const [query, setQuery] = SP_REACT.useState("");
@@ -1053,7 +1116,6 @@ function TagSearchModal(props) {
         ...local,
         ...catalog.filter((app) => !seen.has(app.appid)),
     ].slice(0, 30);
-    const RowButton = DFL.DialogButtonSecondary;
     const choose = (app) => {
         props.onSelect(app);
         props.onClose();
@@ -1070,7 +1132,7 @@ function TagSearchModal(props) {
             ? "rgba(88, 166, 255, 0.32)"
             : "rgba(255,255,255,0.08)",
     });
-    return (SP_JSX.jsxs(DFL.ModalRoot, { onCancel: () => props.onClose(), bAllowFullSize: true, modalClassName: "friend-activity-tag-popup", children: [SP_JSX.jsx("style", { children: `.friend-activity-tag-popup .DialogContent { width: min(360px, calc(100vw - 32px)) !important; max-width: calc(100vw - 32px) !important; min-width: 0 !important; padding: 20px 16px !important; box-sizing: border-box !important; } .friend-activity-tag-popup .DialogContent_InnerWidth, .friend-activity-tag-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }` }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, onCancel: () => props.onClose(), style: {
+    return (SP_JSX.jsxs(DFL.ModalRoot, { onCancel: () => props.onClose(), bAllowFullSize: true, modalClassName: "friend-activity-tag-popup", children: [SP_JSX.jsx("style", { children: modalCss("friend-activity-tag-popup", "min(360px, calc(100vw - 32px))", "padding: 20px 16px !important;") }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, onCancel: () => props.onClose(), style: {
                     width: "100%",
                     maxWidth: "100%",
                     boxSizing: "border-box",
@@ -1084,10 +1146,10 @@ function TagSearchModal(props) {
                             overflowY: "auto",
                             paddingRight: "4px",
                             marginTop: "10px",
-                        }, children: [SP_JSX.jsx(RowButton, { onClick: () => choose(null), onActivate: () => choose(null), style: rowStyle(props.selectedAppid === "0"), children: SP_JSX.jsx(TagMenuLabel, { name: props.t.noTag }) }), results.map((app) => (SP_JSX.jsx(RowButton, { onClick: () => choose(app), onActivate: () => choose(app), style: rowStyle(props.selectedAppid === app.appid), children: SP_JSX.jsx(TagMenuLabel, { app: app, name: app.name }) }, app.appid))), searching ? (SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.8, padding: "8px 2px" }, children: props.t.searching })) : null, !searching && term && !results.length ? (SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.8, padding: "8px 2px" }, children: props.t.noSearchResults })) : null, searchFailed ? (SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.8, padding: "8px 2px" }, children: props.t.noSearchResults })) : null] }), SP_JSX.jsx(DFL.ButtonItem, { layout: "below", onClick: () => props.onClose(), children: props.t.back })] })] }));
+                        }, children: [SP_JSX.jsx(AnyButton, { onClick: () => choose(null), onActivate: () => choose(null), style: rowStyle(props.selectedAppid === "0"), children: SP_JSX.jsx(TagMenuLabel, { name: props.t.noTag }) }), results.map((app) => (SP_JSX.jsx(AnyButton, { onClick: () => choose(app), onActivate: () => choose(app), style: rowStyle(props.selectedAppid === app.appid), children: SP_JSX.jsx(TagMenuLabel, { app: app, name: app.name }) }, app.appid))), searching || searchFailed || (term && !results.length) ? (SP_JSX.jsx("div", { style: SMALL_TEXT, children: searching ? props.t.searching : props.t.noSearchResults })) : null] }), SP_JSX.jsx(DFL.ButtonItem, { layout: "below", onClick: () => props.onClose(), children: props.t.back })] })] }));
 }
 function IconAction(props) {
-    const [focused, setFocused] = SP_REACT.useState(false);
+    const focus = useFocused();
     const lastActivate = SP_REACT.useRef(0);
     const activate = (event) => {
         if (props.disabled)
@@ -1098,9 +1160,8 @@ function IconAction(props) {
         lastActivate.current = now;
         props.onClick(event);
     };
-    const ActionButton = DFL.DialogButtonSecondary;
-    return (SP_JSX.jsx(ActionButton, { className: props.className, "aria-label": props.label, title: props.label, "aria-pressed": Boolean(props.active), disabled: Boolean(props.disabled), onActivate: activate, onClick: activate, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
-            boxShadow: focused
+    return (SP_JSX.jsx(AnyButton, { className: props.className, "aria-label": props.label, title: props.label, "aria-pressed": Boolean(props.active), disabled: Boolean(props.disabled), onActivate: activate, onClick: activate, onFocus: focus.onFocus, onBlur: focus.onBlur, style: {
+            boxShadow: focus.focused
                 ? "0 0 0 2px #ffffff"
                 : props.rate && props.active
                     ? "inset 0 0 0 1px rgba(255,255,255,0.55), 0 0 10px rgba(26,159,255,0.45)"
@@ -1134,6 +1195,32 @@ function IconAction(props) {
                 justifyContent: "center",
                 gap: "5px",
             }, children: props.children }) }));
+}
+function confirmDelete(t, title, body, okText, onOK) {
+    let modal = null;
+    const close = () => modal?.Close();
+    modal = DFL.showModal(SP_JSX.jsx(DFL.ConfirmModal, { strTitle: title, strDescription: body, strOKButtonText: okText, strCancelButtonText: t.close, bDestructiveWarning: true, onCancel: close, onOK: async () => {
+            close();
+            await onOK();
+        } }));
+}
+function StatusMessage(props) {
+    if (!props.text)
+        return null;
+    return (SP_JSX.jsx("div", { role: "status", style: {
+            fontSize: "11px",
+            opacity: 0.78,
+            ...(props.marginBottom ? { marginBottom: "8px" } : { marginTop: "7px" }),
+        }, children: props.text }));
+}
+function BodyParagraphs(props) {
+    return (SP_JSX.jsx(SP_JSX.Fragment, { children: props.parts.map((part, i) => (SP_JSX.jsx("p", { style: {
+                whiteSpace: "pre-wrap",
+                fontSize: "13px",
+                lineHeight: 1.55,
+                opacity: 0.92,
+                margin: i === 0 ? "0" : "10px 0 0",
+            }, children: props.renderPart(part, i) }, i))) }));
 }
 function HeaderTitle(props) {
     const [settingsOpen, setSettingsOpen] = SP_REACT.useState(false);
@@ -1210,16 +1297,14 @@ function HeaderTitle(props) {
             }
         };
     }, [props.variant, settingsOpen]);
-    const HeaderFocusable = DFL.Focusable;
     const canTakeFocusWhenVisible = (node) => {
         const element = node?.m_element;
         return Boolean(element && element.getBoundingClientRect().width > 0);
     };
-    const strings = STR[language] || STR.id;
+    const strings = STR[language];
     const isQam = props.variant === "qam";
     const compactDeckyBack = settingsOpen && !isQam;
-    const GearButton = DFL.DialogButtonSecondary;
-    const headerButton = (SP_JSX.jsx(GearButton, { className: "friend-activity-settings-gear", fnCanTakeFocus: canTakeFocusWhenVisible, ...(!isQam
+    const headerButton = (SP_JSX.jsx(AnyButton, { className: "friend-activity-settings-gear", fnCanTakeFocus: canTakeFocusWhenVisible, ...(!isQam
             ? {
                 onMoveUp: (_event, node) => focusDeckyBackButton(node),
             }
@@ -1255,7 +1340,7 @@ function HeaderTitle(props) {
             fontWeight: 650,
             color: "rgba(255,255,255,0.92)",
         };
-    return (SP_JSX.jsxs(HeaderFocusable, { className: `friend-activity-header friend-activity-header-${props.variant || "decky"}`, "flow-children": "column", noFocusRing: true, fnCanTakeFocus: canTakeFocusWhenVisible, style: isQam
+    return (SP_JSX.jsxs(AnyFocusable, { className: `friend-activity-header friend-activity-header-${props.variant || "decky"}`, "flow-children": "column", noFocusRing: true, fnCanTakeFocus: canTakeFocusWhenVisible, style: isQam
             ? {
                 display: "flex",
                 flexDirection: "column",
@@ -1278,7 +1363,7 @@ function HeaderTitle(props) {
                             margin: 0,
                             padding: "6px 0 0",
                             textAlign: "left",
-                        }, children: "Friend Activity" })] })), SP_JSX.jsx(HeaderFocusable, { "flow-children": "row", noFocusRing: true, fnCanTakeFocus: canTakeFocusWhenVisible, style: isQam
+                        }, children: "Friend Activity" })] })), SP_JSX.jsx(AnyFocusable, { "flow-children": "row", noFocusRing: true, fnCanTakeFocus: canTakeFocusWhenVisible, style: isQam
                     ? {
                         display: "flex",
                         alignItems: "center",
@@ -1307,12 +1392,12 @@ function HeaderTitle(props) {
                     }, children: settingsOpen ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [headerButton, SP_JSX.jsx("div", { style: subheaderTextStyle, children: strings.settings })] })) : (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("div", { style: subheaderTextStyle, children: strings.home }), headerButton] })) })] }));
 }
 function NavBlock(props) {
-    const [focused, setFocused] = SP_REACT.useState(false);
-    return (SP_JSX.jsx(DFL.Focusable, { "aria-label": props.label, noFocusRing: true, onActivate: () => { }, onClick: () => { }, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
+    const focus = useFocused();
+    return (SP_JSX.jsx(DFL.Focusable, { "aria-label": props.label, noFocusRing: true, onActivate: () => { }, onClick: () => { }, onFocus: focus.onFocus, onBlur: focus.onBlur, style: {
             ...(props.style || {}),
             borderRadius: "8px",
-            boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.85)" : "none",
-            background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+            boxShadow: focus.focused ? "0 0 0 2px rgba(255,255,255,0.85)" : "none",
+            background: focus.focused ? "rgba(255,255,255,0.05)" : "transparent",
         }, children: props.children }));
 }
 let lastGameStoreOpen = 0;
@@ -1327,25 +1412,16 @@ function openGameStore(appid) {
     DFL.Navigation.CloseSideMenus();
 }
 function GameLink(props) {
-    const [focused, setFocused] = SP_REACT.useState(false);
     if (!props.appid || !/^\d+$/.test(props.appid)) {
         return SP_JSX.jsx("span", { style: props.style, children: props.children || props.name });
     }
-    const open = () => openGameStore(props.appid);
-    return (SP_JSX.jsx(DFL.Focusable, { className: "friend-activity-game-link", "data-appid": props.appid, "data-game-name": props.name, "aria-label": `${props.openStoreText}: ${props.name}`, title: `${props.openStoreText}: ${props.name}`, noFocusRing: true, onActivate: open, onClick: open, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
-            display: "inline-flex",
-            verticalAlign: "baseline",
-            padding: "1px 3px",
-            margin: "-1px -3px",
-            borderRadius: "5px",
-            cursor: "pointer",
+    const label = `${props.openStoreText}: ${props.name}`;
+    return (SP_JSX.jsx(InlineLink, { className: "friend-activity-game-link", data: { "data-appid": props.appid, "data-game-name": props.name }, label: label, title: label, onOpen: () => openGameStore(props.appid), style: {
             color: "#66c0f4",
             fontWeight: 650,
             textDecoration: "underline",
             textDecorationColor: "rgba(102,192,244,0.45)",
             textUnderlineOffset: "2px",
-            boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-            background: focused ? "rgba(26,159,255,0.16)" : "transparent",
             ...(props.style || {}),
         }, children: props.children || props.name }));
 }
@@ -1403,14 +1479,10 @@ function restorePendingProfile() {
     }
     const documents = new Set([document, ...profileRestoreDocuments]);
     const candidates = Array.from(documents).flatMap((doc) => Array.from(doc.querySelectorAll(".friend-activity-profile-link")));
-    const target = candidates.find((element) => {
-        const rect = element.getBoundingClientRect();
-        return (element.dataset.profileUrl === pending.url &&
-            element.dataset.profileName === pending.name &&
-            element.textContent?.trim() === pending.text &&
-            rect.width > 0 &&
-            rect.height > 0);
-    });
+    const target = candidates.find((element) => element.dataset.profileUrl === pending.url &&
+        element.dataset.profileName === pending.name &&
+        element.textContent?.trim() === pending.text &&
+        isVisibleElement(element));
     if (!target) {
         if (!pending.seenHidden) {
             pending.seenHidden = true;
@@ -1447,11 +1519,8 @@ function restorePendingProfile() {
             scroller.scrollTop = pending.scrollTop;
     };
     restore(true);
-    window.setTimeout(() => restore(true), 80);
-    window.setTimeout(() => restore(true), 300);
-    window.setTimeout(() => restore(false), 800);
-    window.setTimeout(() => restore(false), 1500);
-    window.setTimeout(() => restore(false), 2500);
+    scheduleRestore(() => restore(true), [80, 300]);
+    scheduleRestore(() => restore(false), [800, 1500, 2500]);
 }
 let pendingExternalLinkRestore = null;
 function restoreExternalLinkFocus() {
@@ -1461,25 +1530,14 @@ function restoreExternalLinkFocus() {
     pendingExternalLinkRestore = null;
     window.clearInterval(pending.timer);
     const restore = () => {
-        pending.scrollers.forEach((entry) => {
-            if (entry.element.isConnected) {
-                entry.element.scrollTop = entry.top;
-                entry.element.scrollLeft = entry.left;
-            }
-        });
+        restoreScrollers(pending.scrollers);
         if (pending.opener.isConnected) {
             focusElement(pending.opener, 10);
-            pending.scrollers.forEach((entry) => {
-                if (entry.element.isConnected) {
-                    entry.element.scrollTop = entry.top;
-                    entry.element.scrollLeft = entry.left;
-                }
-            });
+            restoreScrollers(pending.scrollers);
         }
     };
     restore();
-    window.setTimeout(restore, 80);
-    window.setTimeout(restore, 300);
+    scheduleRestore(restore, [80, 300]);
 }
 function openExternalLink(value, opener) {
     const url = safeExternalUrl(value);
@@ -1494,19 +1552,7 @@ function openExternalLink(value, opener) {
             ? document.activeElement
             : null);
     if (target) {
-        const scrollers = [];
-        let node = target;
-        while (node) {
-            if (node.scrollHeight > node.clientHeight ||
-                node.scrollWidth > node.clientWidth) {
-                scrollers.push({
-                    element: node,
-                    top: node.scrollTop,
-                    left: node.scrollLeft,
-                });
-            }
-            node = node.parentElement;
-        }
+        const scrollers = captureScrollers(target);
         if (pendingExternalLinkRestore) {
             window.clearInterval(pendingExternalLinkRestore.timer);
         }
@@ -1526,11 +1572,9 @@ function openExternalLink(value, opener) {
                 return;
             }
             const doc = pending.opener.ownerDocument;
-            const rect = pending.opener.getBoundingClientRect();
             if (age > 1200 &&
                 doc.hasFocus() &&
-                rect.width > 0 &&
-                rect.height > 0 &&
+                isVisibleElement(pending.opener) &&
                 pendingExternalLinkRestore === pending) {
                 restoreExternalLinkFocus();
             }
@@ -1563,29 +1607,11 @@ function openExternalLink(value, opener) {
     DFL.Navigation.CloseSideMenus();
 }
 function ExternalLink(props) {
-    const [focused, setFocused] = SP_REACT.useState(false);
-    const linkRef = SP_REACT.useRef(null);
     const url = safeExternalUrl(props.url);
     if (!url)
         return SP_JSX.jsx("span", { children: props.children });
-    const open = (event) => {
-        const opener = event?.currentTarget ||
-            linkRef.current ||
-            (document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null);
-        openExternalLink(url, opener);
-    };
-    return (SP_JSX.jsx(DFL.Focusable, { ref: (element) => {
-            linkRef.current = element;
-        }, className: "friend-activity-external-link", "data-url": url, "aria-label": `${props.openLinkText}: ${url}`, title: url, noFocusRing: true, onActivate: open, onClick: open, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
-            display: "inline-flex",
-            verticalAlign: "baseline",
+    return (SP_JSX.jsx(InlineLink, { className: "friend-activity-external-link", data: { "data-url": url }, label: `${props.openLinkText}: ${url}`, title: url, onOpen: (opener) => openExternalLink(url, opener), style: {
             maxWidth: "100%",
-            padding: "1px 3px",
-            margin: "-1px -3px",
-            borderRadius: "5px",
-            cursor: "pointer",
             color: "#66c0f4",
             fontWeight: 600,
             textDecoration: "underline",
@@ -1593,8 +1619,6 @@ function ExternalLink(props) {
             textUnderlineOffset: "2px",
             overflowWrap: "anywhere",
             wordBreak: "break-word",
-            boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-            background: focused ? "rgba(26,159,255,0.16)" : "transparent",
         }, children: props.children }));
 }
 function safeProfileUrl(value) {
@@ -1617,35 +1641,17 @@ function safeProfileUrl(value) {
     }
 }
 function ProfileLink(props) {
-    const [focused, setFocused] = SP_REACT.useState(false);
-    const linkRef = SP_REACT.useRef(null);
     const url = safeProfileUrl(props.url);
     if (!url)
         return SP_JSX.jsx("span", { style: props.style, children: props.children });
-    const open = (event) => {
-        const opener = event?.currentTarget ||
-            linkRef.current ||
-            (document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null);
-        openExternalLink(url, opener);
-    };
-    return (SP_JSX.jsx(DFL.Focusable, { ref: (element) => {
-            linkRef.current = element;
+    const label = `${props.openProfileText}: ${props.name}`;
+    return (SP_JSX.jsx(InlineLink, { className: "friend-activity-profile-link", data: { "data-profile-url": url, "data-profile-name": props.name }, label: label, title: label, onOpen: (opener) => openExternalLink(url, opener), onRef: (element) => {
             if (element?.ownerDocument) {
                 profileRestoreDocuments.add(element.ownerDocument);
             }
-        }, className: "friend-activity-profile-link", "data-profile-url": url, "data-profile-name": props.name, "aria-label": `${props.openProfileText}: ${props.name}`, title: `${props.openProfileText}: ${props.name}`, noFocusRing: true, onActivate: open, onClick: open, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
-            display: "inline-flex",
-            verticalAlign: "baseline",
-            padding: "1px 3px",
-            margin: "-1px -3px",
-            borderRadius: "5px",
-            cursor: "pointer",
+        }, style: {
             color: "inherit",
             textDecoration: "none",
-            boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-            background: focused ? "rgba(26,159,255,0.16)" : "transparent",
             ...(props.style || {}),
         }, children: props.children }));
 }
@@ -1665,7 +1671,7 @@ function trimRawUrl(value) {
     }
     return url;
 }
-function renderRichText(text, games, links, openStoreText, openLinkText, truncated = false) {
+function renderRichText(text, games, links, openStoreText, openLinkText, truncated = false, rawLinks = true) {
     const gameRefs = (games || [])
         .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
         .sort((a, b) => b.name.length - a.name.length);
@@ -1713,7 +1719,7 @@ function renderRichText(text, games, links, openStoreText, openLinkText, truncat
         }
         const rawUrlPattern = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
         let rawMatch;
-        while ((rawMatch = rawUrlPattern.exec(rest))) {
+        while (rawLinks && (rawMatch = rawUrlPattern.exec(rest))) {
             const label = trimRawUrl(rawMatch[0]);
             const url = safeExternalUrl(label);
             if (!url)
@@ -1757,32 +1763,7 @@ function textHasRichLink(text, games, links) {
         /\b(?:https?:\/\/|www\.)[^\s<>"']+/i.test(text));
 }
 function renderTextWithGameLinks(text, games, openStoreText) {
-    const refs = (games || [])
-        .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
-        .sort((a, b) => b.name.length - a.name.length);
-    if (!text || !refs.length)
-        return text;
-    const nodes = [];
-    let rest = text;
-    let key = 0;
-    while (rest) {
-        let best = null;
-        for (const game of refs) {
-            const index = rest.indexOf(game.name);
-            if (index >= 0 && (!best || index < best.index)) {
-                best = { game, index };
-            }
-        }
-        if (!best) {
-            nodes.push(rest);
-            break;
-        }
-        if (best.index > 0)
-            nodes.push(rest.slice(0, best.index));
-        nodes.push(SP_JSX.jsx(GameLink, { appid: best.game.appid, name: best.game.name, openStoreText: openStoreText, children: best.game.name }, `${best.game.appid}-${key++}`));
-        rest = rest.slice(best.index + best.game.name.length);
-    }
-    return nodes;
+    return renderRichText(text, games, undefined, openStoreText, "", false, false);
 }
 function textHasGameLink(text, games) {
     return (games || []).some((game) => game.name.trim().length >= 2 && text.includes(game.name));
@@ -1838,12 +1819,12 @@ function ImagePopup(props) {
             });
         };
     }, [props.onClose]);
-    return (SP_JSX.jsxs(DFL.ModalRoot, { onCancel: () => props.onClose(), modalClassName: "friend-activity-image-popup", children: [SP_JSX.jsx("style", { children: `.friend-activity-image-popup .DialogContent { width: min(1040px, calc(100vw - 64px)) !important; max-width: calc(100vw - 64px) !important; min-width: 0 !important; max-height: calc(100vh - 64px) !important; padding: 16px !important; box-sizing: border-box !important; overflow: hidden !important; } .friend-activity-image-popup .DialogContent_InnerWidth, .friend-activity-image-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }` }), SP_JSX.jsx("div", { ref: rootRef, children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, onCancel: () => props.onClose(), style: { width: "100%", maxWidth: "100%", boxSizing: "border-box" }, children: [failed ? (SP_JSX.jsx("div", { role: "img", "aria-label": props.failedText, style: {
+    return (SP_JSX.jsxs(DFL.ModalRoot, { onCancel: () => props.onClose(), modalClassName: "friend-activity-image-popup", children: [SP_JSX.jsx("style", { children: modalCss("friend-activity-image-popup", "min(1040px, calc(100vw - 64px))", "max-width: calc(100vw - 64px) !important; max-height: calc(100vh - 64px) !important; padding: 16px !important; overflow: hidden !important;") }), SP_JSX.jsx("div", { ref: rootRef, children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, onCancel: () => props.onClose(), style: { width: "100%", maxWidth: "100%", boxSizing: "border-box" }, children: [failed ? (SP_JSX.jsx("div", { role: "img", "aria-label": props.failedText, style: {
                                 boxSizing: "border-box",
                                 width: "100%",
                                 minHeight: "240px",
                                 borderRadius: "8px",
-                                background: "rgba(255,255,255,0.08)",
+                                background: SURFACE,
                                 display: "flex",
                                 alignItems: "center",
                                 justifyContent: "center",
@@ -1870,7 +1851,7 @@ function ImagePopup(props) {
 }
 function FeedImage(props) {
     const [failed, setFailed] = SP_REACT.useState(false);
-    const [focused, setFocused] = SP_REACT.useState(false);
+    const focus = useFocused();
     const wrapRef = SP_REACT.useRef(null);
     const modalOpen = SP_REACT.useRef(false);
     const lastOpen = SP_REACT.useRef(0);
@@ -1889,14 +1870,7 @@ function FeedImage(props) {
         const wrap = wrapRef.current;
         const opener = wrap?.firstElementChild ||
             document.activeElement;
-        const scrollers = [];
-        let node = wrap;
-        while (node) {
-            if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
-                scrollers.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
-            }
-            node = node.parentElement;
-        }
+        const scrollers = captureScrollers(wrap);
         const doc = wrap?.ownerDocument || document;
         if (doc.scrollingElement) {
             const element = doc.scrollingElement;
@@ -1907,16 +1881,10 @@ function FeedImage(props) {
         let closed = false;
         let modal = null;
         const restore = () => {
-            scrollers.forEach((entry) => {
-                entry.element.scrollTop = entry.top;
-                entry.element.scrollLeft = entry.left;
-            });
+            restoreScrollers(scrollers);
             if (opener && opener.isConnected) {
                 focusElement(opener, 10);
-                scrollers.forEach((entry) => {
-                    entry.element.scrollTop = entry.top;
-                    entry.element.scrollLeft = entry.left;
-                });
+                restoreScrollers(scrollers);
             }
         };
         const close = () => {
@@ -1931,8 +1899,7 @@ function FeedImage(props) {
                     modal?.close?.();
             }
             catch (e) { }
-            window.setTimeout(restore, 60);
-            window.setTimeout(restore, 280);
+            scheduleRestore(restore, [60, 280]);
         };
         modalOpen.current = true;
         modal = DFL.showModal(SP_JSX.jsx(ImagePopup, { src: props.src, title: props.title, closeText: props.closeText, failedText: props.failedText, onClose: close }));
@@ -1942,7 +1909,7 @@ function FeedImage(props) {
             width: "100%",
             minHeight: "120px",
             borderRadius: "7px",
-            background: "rgba(255,255,255,0.08)",
+            background: SURFACE,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -1969,12 +1936,12 @@ function FeedImage(props) {
         : `${props.openText}: ${props.title}`;
     return (SP_JSX.jsx("div", { ref: wrapRef, style: { marginTop: "10px" }, children: SP_JSX.jsx(DFL.Focusable, { className: props.storeAppid
                 ? "friend-activity-feed-image friend-activity-game-capsule"
-                : "friend-activity-feed-image", "data-appid": props.storeAppid || undefined, "data-game-name": props.storeName || undefined, "aria-label": actionLabel, title: actionLabel, noFocusRing: true, onActivate: openImage, onClick: openImage, onFocus: () => setFocused(true), onBlur: () => setFocused(false), style: {
+                : "friend-activity-feed-image", "data-appid": props.storeAppid || undefined, "data-game-name": props.storeName || undefined, "aria-label": actionLabel, title: actionLabel, noFocusRing: true, onActivate: openImage, onClick: openImage, onFocus: focus.onFocus, onBlur: focus.onBlur, style: {
                 padding: "4px",
                 borderRadius: "8px",
                 cursor: "pointer",
-                boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-                background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+                boxShadow: focus.focused ? FOCUS_RING : "none",
+                background: focus.focused ? "rgba(255,255,255,0.05)" : "transparent",
             }, children: content }) }));
 }
 function DailyRows(props) {
@@ -2022,7 +1989,7 @@ function DailyRows(props) {
                                             borderRadius: "3px",
                                             objectFit: "cover",
                                             display: "block",
-                                            background: "rgba(255,255,255,0.08)",
+                                            background: SURFACE,
                                         } }, `${achievement.src}-${achievementIndex}`))) })) : null] })] }));
                 return hasInteractive ? (SP_JSX.jsx("div", { style: rowStyle, children: row }, `${entry.author}-${index}`)) : (SP_JSX.jsx(NavBlock, { label: entry.segments.map((segment) => segment.text).join(""), style: rowStyle, children: row }, `${entry.author}-${index}`));
             })] }));
@@ -2060,7 +2027,7 @@ function Card(props) {
     const [deleteBusy, setDeleteBusy] = SP_REACT.useState(false);
     const [deleteMessage, setDeleteMessage] = SP_REACT.useState("");
     const [expanded, setExpanded] = SP_REACT.useState(false);
-    const [readFocused, setReadFocused] = SP_REACT.useState(false);
+    const readFocus = useFocused();
     const lastReadToggle = SP_REACT.useRef(0);
     const toggleRead = () => {
         const now = Date.now();
@@ -2146,7 +2113,7 @@ function Card(props) {
             setVoteBusy(false);
         }
     };
-    const vote = (event) => {
+    const vote = () => {
         if (!item.vote || voteBusy)
             return;
         void performVote(!voted);
@@ -2191,64 +2158,52 @@ function Card(props) {
     const deleteComment = (comment) => {
         if (!comment.deleteComment || deletingCommentId)
             return;
-        let modal = null;
-        const close = () => {
-            if (modal)
-                modal.Close();
-        };
-        modal = DFL.showModal(SP_JSX.jsx(DFL.ConfirmModal, { strTitle: props.t.deleteCommentTitle, strDescription: props.t.deleteCommentBody, strOKButtonText: props.t.deleteComment, strCancelButtonText: props.t.close, bDestructiveWarning: true, onCancel: close, onOK: async () => {
-                close();
-                setDeletingCommentId(comment.deleteComment?.id || comment.id || "busy");
-                setCommentMessage("");
-                try {
-                    const result = await props.onAction({
-                        kind: "delete_comment",
-                        thread: comment.deleteComment?.thread,
-                        id: comment.deleteComment?.id,
-                    }, props.t.deleteComment, null, true);
-                    if (!result.ok) {
-                        setCommentMessage(result.message || props.t.deleteCommentFailed);
-                        return;
-                    }
-                    setComments((prev) => prev.filter((candidate) => candidate.deleteComment?.id !== comment.deleteComment?.id &&
-                        candidate.id !== comment.id));
-                    setCommentCount(typeof result.totalCount === "number"
-                        ? result.totalCount
-                        : Math.max(0, commentCount - 1));
+        confirmDelete(props.t, props.t.deleteCommentTitle, props.t.deleteCommentBody, props.t.deleteComment, async () => {
+            setDeletingCommentId(comment.deleteComment?.id || comment.id || "busy");
+            setCommentMessage("");
+            try {
+                const result = await props.onAction({
+                    kind: "delete_comment",
+                    thread: comment.deleteComment?.thread,
+                    id: comment.deleteComment?.id,
+                }, props.t.deleteComment, null, true);
+                if (!result.ok) {
+                    setCommentMessage(result.message || props.t.deleteCommentFailed);
+                    return;
                 }
-                catch (e) {
-                    setCommentMessage(props.t.deleteCommentFailed);
-                }
-                finally {
-                    setDeletingCommentId("");
-                }
-            } }));
+                setComments((prev) => prev.filter((candidate) => candidate.deleteComment?.id !== comment.deleteComment?.id &&
+                    candidate.id !== comment.id));
+                setCommentCount(typeof result.totalCount === "number"
+                    ? result.totalCount
+                    : Math.max(0, commentCount - 1));
+            }
+            catch (e) {
+                setCommentMessage(props.t.deleteCommentFailed);
+            }
+            finally {
+                setDeletingCommentId("");
+            }
+        });
     };
     const deleteStatus = () => {
         if (!item.deleteStatus || deleteBusy)
             return;
-        let modal = null;
-        const close = () => {
-            if (modal)
-                modal.Close();
-        };
-        modal = DFL.showModal(SP_JSX.jsx(DFL.ConfirmModal, { strTitle: props.t.deleteStatusTitle, strDescription: props.t.deleteStatusBody, strOKButtonText: props.t.deleteStatus, strCancelButtonText: props.t.close, bDestructiveWarning: true, onCancel: close, onOK: async () => {
-                close();
-                setDeleteBusy(true);
-                setDeleteMessage("");
-                try {
-                    const result = await props.onDeleteStatus(item);
-                    if (!result.ok) {
-                        setDeleteMessage(result.message || props.t.deleteStatusFailed);
-                    }
+        confirmDelete(props.t, props.t.deleteStatusTitle, props.t.deleteStatusBody, props.t.deleteStatus, async () => {
+            setDeleteBusy(true);
+            setDeleteMessage("");
+            try {
+                const result = await props.onDeleteStatus(item);
+                if (!result.ok) {
+                    setDeleteMessage(result.message || props.t.deleteStatusFailed);
                 }
-                catch (e) {
-                    setDeleteMessage(props.t.deleteStatusFailed);
-                }
-                finally {
-                    setDeleteBusy(false);
-                }
-            } }));
+            }
+            catch (e) {
+                setDeleteMessage(props.t.deleteStatusFailed);
+            }
+            finally {
+                setDeleteBusy(false);
+            }
+        });
     };
     return (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-card", "flow-children": "column", noFocusRing: true, style: {
             background: "rgba(255,255,255,0.06)",
@@ -2289,22 +2244,10 @@ function Card(props) {
                         fontWeight: 750,
                         lineHeight: 1.4,
                         overflowWrap: "anywhere",
-                    }, children: item.title }) })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasRichLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: visibleParagraphs.map((part, i) => (SP_JSX.jsx("p", { style: {
-                                whiteSpace: "pre-wrap",
-                                fontSize: "13px",
-                                lineHeight: 1.55,
-                                opacity: 0.92,
-                                margin: i === 0 ? "0" : "10px 0 0",
-                            }, children: renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
+                    }, children: item.title }) })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasRichLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part, i) => renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
                                 !expanded &&
-                                i === visibleParagraphs.length - 1) }, i))) })) : (SP_JSX.jsx(NavBlock, { label: visibleBody.slice(0, 160), style: { marginTop: "10px", padding: "4px" }, children: paragraphs(visibleBody).map((part, i) => (SP_JSX.jsx("p", { style: {
-                                whiteSpace: "pre-wrap",
-                                fontSize: "13px",
-                                lineHeight: 1.55,
-                                opacity: 0.92,
-                                margin: i === 0 ? "0" : "10px 0 0",
-                            }, children: part }, i))) })), longBody ? (SP_JSX.jsx(DFL.Focusable, { "aria-label": expanded ? props.t.close : props.t.readMore, onActivate: toggleRead, onClick: toggleRead, onFocus: () => setReadFocused(true), onBlur: () => setReadFocused(false), style: {
-                            boxShadow: readFocused ? "0 0 0 2px #ffffff" : "none",
+                                i === visibleParagraphs.length - 1) }) })) : (SP_JSX.jsx(NavBlock, { label: visibleBody.slice(0, 160), style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part) => part }) })), longBody ? (SP_JSX.jsx(DFL.Focusable, { "aria-label": expanded ? props.t.close : props.t.readMore, onActivate: toggleRead, onClick: toggleRead, onFocus: readFocus.onFocus, onBlur: readFocus.onBlur, style: {
+                            boxShadow: readFocus.focused ? "0 0 0 2px #ffffff" : "none",
                             display: "inline-block",
                             marginTop: "8px",
                             padding: "5px 9px",
@@ -2355,7 +2298,7 @@ function Card(props) {
                                         expandedCommentKeys.delete(item.key);
                                     saveExpandedCommentKeys();
                                     setShowComments(next);
-                                }, active: showComments, children: [SP_JSX.jsx(FaRegComment, { size: 16 }), SP_JSX.jsx("span", { children: commentCount })] })) : null, item.deleteStatus ? (SP_JSX.jsx(IconAction, { label: props.t.deleteStatus, onClick: deleteStatus, disabled: deleteBusy, className: "friend-activity-delete-status", children: SP_JSX.jsx(FaTrashAlt, { size: 15 }) })) : null] })] })) : null, voteMessage ? (SP_JSX.jsx("div", { role: "status", style: { fontSize: "11px", opacity: 0.78, marginTop: "7px" }, children: voteMessage })) : null, deleteMessage ? (SP_JSX.jsx("div", { role: "status", style: { fontSize: "11px", opacity: 0.78, marginTop: "7px" }, children: deleteMessage })) : null, showComments ? (SP_JSX.jsxs("div", { style: { marginTop: "12px" }, children: [comments.map((c, i) => (SP_JSX.jsxs("div", { style: {
+                                }, active: showComments, children: [SP_JSX.jsx(FaRegComment, { size: 16 }), SP_JSX.jsx("span", { children: commentCount })] })) : null, item.deleteStatus ? (SP_JSX.jsx(IconAction, { label: props.t.deleteStatus, onClick: deleteStatus, disabled: deleteBusy, className: "friend-activity-delete-status", children: SP_JSX.jsx(FaTrashAlt, { size: 15 }) })) : null] })] })) : null, SP_JSX.jsx(StatusMessage, { text: voteMessage }), SP_JSX.jsx(StatusMessage, { text: deleteMessage }), showComments ? (SP_JSX.jsxs("div", { style: { marginTop: "12px" }, children: [comments.map((c, i) => (SP_JSX.jsxs("div", { style: {
                             display: "flex",
                             gap: "8px",
                             marginBottom: "12px",
@@ -2371,7 +2314,7 @@ function Card(props) {
                                                 whiteSpace: "pre-wrap",
                                                 lineHeight: 1.45,
                                                 marginTop: "2px",
-                                            }, children: c.text }) })] }), c.deleteComment ? (SP_JSX.jsx(IconAction, { label: props.t.deleteComment, onClick: () => deleteComment(c), disabled: Boolean(deletingCommentId), compact: true, className: "friend-activity-delete-comment", children: SP_JSX.jsx(FaTrashAlt, { size: 13 }) })) : null] }, c.id || `${c.author}-${i}`))), commentMessage ? (SP_JSX.jsx("div", { role: "status", style: { fontSize: "11px", opacity: 0.78, marginBottom: "8px" }, children: commentMessage })) : null, SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
+                                            }, children: c.text }) })] }), c.deleteComment ? (SP_JSX.jsx(IconAction, { label: props.t.deleteComment, onClick: () => deleteComment(c), disabled: Boolean(deletingCommentId), compact: true, className: "friend-activity-delete-comment", children: SP_JSX.jsx(FaTrashAlt, { size: 13 }) })) : null] }, c.id || `${c.author}-${i}`))), SP_JSX.jsx(StatusMessage, { text: commentMessage, marginBottom: true }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
                             display: "flex",
                             flexDirection: "column",
                             gap: "8px",
@@ -2381,31 +2324,28 @@ function Card(props) {
                             borderRadius: "12px",
                             background: "rgba(255,255,255,0.055)",
                             boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
-                        }, children: [SP_JSX.jsxs("div", { className: "friend-activity-comment-field", style: { minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-comment-field input, .friend-activity-comment-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-send-comment-button.DialogButton.Secondary { width: fit-content !important; min-width: 0 !important; max-width: fit-content !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-send-comment-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:disabled, button.friend-activity-send-comment-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:focus, button.friend-activity-send-comment-button.DialogButton.Secondary:focus-visible, button.friend-activity-send-comment-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; }` }), SP_JSX.jsx(DFL.TextField, { "aria-label": props.t.writeComment, placeholder: props.t.writeComment, value: commentText, onChange: (e) => setCommentText(e.target.value) })] }), (() => {
-                                const SendCommentButton = DFL.DialogButtonSecondary;
-                                return (SP_JSX.jsx(SendCommentButton, { className: "friend-activity-send-comment-button", onClick: sendComment, disabled: !commentText.trim() || commentBusy, style: {
-                                        alignSelf: "flex-start",
-                                        width: "fit-content",
-                                        minWidth: "0",
-                                        maxWidth: "fit-content",
-                                        height: "40px",
-                                        minHeight: "40px",
-                                        padding: "10px 12px",
+                        }, children: [SP_JSX.jsxs("div", { className: "friend-activity-comment-field", style: { minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-comment-field input, .friend-activity-comment-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-send-comment-button", "width: fit-content !important; min-width: 0 !important; max-width: fit-content !important;")}` }), SP_JSX.jsx(DFL.TextField, { "aria-label": props.t.writeComment, placeholder: props.t.writeComment, value: commentText, onChange: (e) => setCommentText(e.target.value) })] }), SP_JSX.jsx(AnyButton, { className: "friend-activity-send-comment-button", onClick: sendComment, disabled: !commentText.trim() || commentBusy, style: {
+                                    alignSelf: "flex-start",
+                                    width: "fit-content",
+                                    minWidth: "0",
+                                    maxWidth: "fit-content",
+                                    height: "40px",
+                                    minHeight: "40px",
+                                    padding: "10px 12px",
+                                    fontFamily: "inherit",
+                                    fontSize: "13px",
+                                    fontWeight: 700,
+                                    lineHeight: 1.55,
+                                    background: "#1a9fff",
+                                    backgroundColor: "#1a9fff",
+                                    color: "#ffffff",
+                                    opacity: !commentText.trim() || commentBusy ? 0.82 : 1,
+                                }, children: SP_JSX.jsx("span", { style: {
                                         fontFamily: "inherit",
                                         fontSize: "13px",
                                         fontWeight: 700,
                                         lineHeight: 1.55,
-                                        background: "#1a9fff",
-                                        backgroundColor: "#1a9fff",
-                                        color: "#ffffff",
-                                        opacity: !commentText.trim() || commentBusy ? 0.82 : 1,
-                                    }, children: SP_JSX.jsx("span", { style: {
-                                            fontFamily: "inherit",
-                                            fontSize: "13px",
-                                            fontWeight: 700,
-                                            lineHeight: 1.55,
-                                        }, children: props.t.sendComment }) }));
-                            })()] })] })) : null] }));
+                                    }, children: props.t.sendComment }) })] })] })) : null] }));
 }
 function Content(props = {}) {
     const [items, setItems] = SP_REACT.useState([]);
@@ -2414,17 +2354,15 @@ function Content(props = {}) {
     const pendingLoadSnapshot = SP_REACT.useRef(null);
     const [apps, setApps] = SP_REACT.useState([]);
     const [settings, setSettingsState] = SP_REACT.useState(currentSettings);
-    const t = STR[resolvedLanguage(settings)] || STR.id;
+    const t = STR[resolvedLanguage(settings)];
     const [status, setStatus] = SP_REACT.useState("");
     const [loading, setLoading] = SP_REACT.useState(false);
     const [statusText, setStatusText] = SP_REACT.useState("");
     const [postingStatus, setPostingStatus] = SP_REACT.useState(false);
-    const [tagApp, setTagApp] = SP_REACT.useState(currentTagSelection?.appid || "0");
     const [selectedTag, setSelectedTag] = SP_REACT.useState(currentTagSelection);
+    const tagApp = selectedTag?.appid || "0";
     const tagModalOpen = SP_REACT.useRef(false);
-    const [ownerAvatar, setOwnerAvatar] = SP_REACT.useState("");
-    const [ownerName, setOwnerName] = SP_REACT.useState("");
-    const [ownerProfileUrl, setOwnerProfileUrl] = SP_REACT.useState("");
+    const [owner, setOwner] = SP_REACT.useState({ avatar: "", name: "", profileUrl: "" });
     const [showSettings, setShowSettings] = SP_REACT.useState(false);
     const [qamColumn, setQamColumn] = SP_REACT.useState(qamColumnState);
     const qamMigrated = SP_REACT.useRef(false);
@@ -2432,6 +2370,17 @@ function Content(props = {}) {
     const homeRootRef = SP_REACT.useRef(null);
     const langRef = SP_REACT.useRef(resolvedLanguage(settings));
     langRef.current = resolvedLanguage(settings);
+    const applySettings = (input, options = {}) => {
+        const normalized = normalizeSettings(input);
+        langRef.current = resolvedLanguage(normalized);
+        setSettingsState(normalized);
+        if (options.qam)
+            applyQamTab(normalized);
+        if (options.publish) {
+            window.dispatchEvent(new CustomEvent("friend-activity-settings", { detail: normalized }));
+        }
+        return normalized;
+    };
     SP_REACT.useEffect(() => {
         const timer = window.setInterval(restorePendingProfile, 350);
         return () => window.clearInterval(timer);
@@ -2556,13 +2505,14 @@ function Content(props = {}) {
         setNext(result.next || null);
         if (result.apps && result.apps.length)
             setApps(result.apps);
-        if (result.ownerAvatar)
-            setOwnerAvatar(result.ownerAvatar);
-        if (result.ownerName)
-            setOwnerName(result.ownerName);
-        if (result.ownerProfileUrl)
-            setOwnerProfileUrl(result.ownerProfileUrl);
-        setStatus(fresh.length ? "" : (STR[langRef.current] || STR.id).noActivity);
+        if (result.ownerAvatar || result.ownerName || result.ownerProfileUrl) {
+            setOwner((prev) => ({
+                avatar: result.ownerAvatar || prev.avatar,
+                name: result.ownerName || prev.name,
+                profileUrl: result.ownerProfileUrl || prev.profileUrl,
+            }));
+        }
+        setStatus(fresh.length ? "" : (STR[langRef.current]).noActivity);
         return true;
     }, []);
     const captureLoadOlderSnapshot = (event) => {
@@ -2594,27 +2544,17 @@ function Content(props = {}) {
         const restore = (force = false) => {
             try {
                 const ownerDocument = snapshot?.doc || document;
-                const cards = Array.from(ownerDocument.querySelectorAll(".friend-activity-card")).filter((element) => {
-                    const rect = element.getBoundingClientRect();
-                    return rect.width > 0 && rect.height > 0;
-                });
+                const cards = Array.from(ownerDocument.querySelectorAll(".friend-activity-card")).filter(isVisibleElement);
                 const card = cards[beforeCount] || cards[cards.length - 1];
-                const loadButton = Array.from(ownerDocument.querySelectorAll(".friend-activity-load-older-button button")).find((element) => {
-                    const rect = element.getBoundingClientRect();
-                    return rect.width > 0 && rect.height > 0;
-                });
+                const loadButton = Array.from(ownerDocument.querySelectorAll(".friend-activity-load-older-button button")).find((element) => isVisibleElement(element));
                 const target = cards.length > beforeCount && card
-                    ? (Array.from(card.querySelectorAll("[aria-label]")).find((element) => {
-                        const rect = element.getBoundingClientRect();
-                        return rect.width > 0 && rect.height > 0;
-                    }) || card)
+                    ? (Array.from(card.querySelectorAll("[aria-label]")).find(isVisibleElement) || card)
                     : loadButton || card;
                 if (!target)
                     return;
                 if (!force) {
                     const active = ownerDocument.activeElement;
-                    const activeRect = active?.getBoundingClientRect();
-                    const activeVisible = Boolean(activeRect && activeRect.width > 0 && activeRect.height > 0);
+                    const activeVisible = isVisibleElement(active);
                     const activeIsLoadButton = Boolean(active?.closest(".friend-activity-load-older-button"));
                     if (activeVisible &&
                         active !== target &&
@@ -2634,9 +2574,8 @@ function Content(props = {}) {
             catch (e) { }
         };
         requestAnimationFrame(() => requestAnimationFrame(() => restore(true)));
-        window.setTimeout(() => restore(true), 150);
-        window.setTimeout(() => restore(false), 450);
-        window.setTimeout(() => restore(false), 900);
+        scheduleRestore(() => restore(true), [150]);
+        scheduleRestore(() => restore(false), [450, 900]);
     }, []);
     const loadOlder = async () => {
         if (!next || loading || loadingOlder)
@@ -2660,23 +2599,16 @@ function Content(props = {}) {
         (async () => {
             try {
                 const saved = await getSettings();
-                if (saved) {
-                    const normalized = normalizeSettings(saved);
-                    langRef.current = resolvedLanguage(normalized);
-                    setSettingsState(normalized);
-                    applyQamTab(normalized);
-                }
+                if (saved)
+                    applySettings(saved, { qam: true });
             }
             catch (e) { }
             load("", false);
         })();
         const onSettings = (event) => {
             const saved = event.detail;
-            if (saved) {
-                const normalized = normalizeSettings(saved);
-                langRef.current = resolvedLanguage(normalized);
-                setSettingsState(normalized);
-            }
+            if (saved)
+                applySettings(saved);
         };
         const onToggleSettings = () => {
             setShowSettings((value) => !value);
@@ -2684,8 +2616,6 @@ function Content(props = {}) {
         const onTagSelection = (event) => {
             const app = (event.detail || null);
             setSelectedTag(app);
-            setTagApp(app?.appid || "0");
-            setTagLogoFailedApp("");
         };
         window.addEventListener("friend-activity-settings", onSettings);
         window.addEventListener("friend-activity-toggle-settings", onToggleSettings);
@@ -2712,21 +2642,15 @@ function Content(props = {}) {
         return () => window.removeEventListener("friend-activity-qam-column", onQamColumn);
     }, []);
     const updateSettings = async (inputSettings) => {
-        const nextSettings = normalizeSettings(inputSettings);
+        const nextSettings = applySettings(inputSettings, {
+            publish: true,
+            qam: true,
+        });
         const langChanged = resolvedLanguage(nextSettings) !== resolvedLanguage(settings);
-        setSettingsState(nextSettings);
-        langRef.current = resolvedLanguage(nextSettings);
-        applyQamTab(nextSettings);
-        window.dispatchEvent(new CustomEvent("friend-activity-settings", { detail: nextSettings }));
         try {
             const saved = await setSettings(nextSettings);
-            if (saved) {
-                const normalized = normalizeSettings(saved);
-                setSettingsState(normalized);
-                langRef.current = resolvedLanguage(normalized);
-                applyQamTab(normalized);
-                window.dispatchEvent(new CustomEvent("friend-activity-settings", { detail: normalized }));
-            }
+            if (saved)
+                applySettings(saved, { publish: true, qam: true });
         }
         catch (e) { }
         if (langChanged)
@@ -2748,7 +2672,7 @@ function Content(props = {}) {
     }, [qamColumn, settings]);
     const onAction = SP_REACT.useCallback(async (action, label, successMessage, quietFailure) => {
         ensureHiddenView();
-        const strings = STR[langRef.current] || STR.id;
+        const strings = STR[langRef.current];
         try {
             const result = await doAction(action);
             if (result.ok) {
@@ -2820,7 +2744,7 @@ function Content(props = {}) {
         }
         return result;
     };
-    const openTagMenu = (event) => {
+    const openTagMenu = () => {
         if (tagModalOpen.current &&
             document.querySelector(".friend-activity-tag-popup")) {
             return;
@@ -2883,18 +2807,23 @@ function Content(props = {}) {
         fontSize: "13px",
         lineHeight: "18px",
     };
+    const moveButtonStyle = {
+        width: "34px", minWidth: "34px", height: "28px", minHeight: "28px",
+        padding: "6px 0", flexShrink: 0,
+    };
+    const edgeButtonStyle = {
+        flex: "1 1 0", width: "calc(50% - 4px)", minWidth: 0,
+        height: "40px", minHeight: "40px", padding: "10px 8px",
+        fontFamily: "inherit", fontSize: "13px", fontWeight: 400, lineHeight: 1.55,
+    };
+    const selectedApp = selectedTag;
+    const showLogo = Boolean(selectedApp);
     const renderQamRow = (tab, number) => (SP_JSX.jsxs("div", { style: qamRowStyle, children: [SP_JSX.jsx("span", { style: {
                     width: "18px",
                     flexShrink: 0,
                     color: "rgba(255,255,255,0.48)",
                     fontSize: "12px",
-                }, children: number }), SP_JSX.jsx("span", { style: {
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                }, children: qamTabName(tab) })] }, tab.key));
+                }, children: number }), SP_JSX.jsx("span", { style: { flex: 1, ...ELLIPSIS }, children: qamTabName(tab) })] }, tab.key));
     if (showSettings) {
         return (SP_JSX.jsx(DFL.Focusable, { className: props.qam
                 ? "friend-activity-settings-qam"
@@ -2903,21 +2832,18 @@ function Content(props = {}) {
                 marginTop: props.qam ? "0" : "-16px",
             }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-language-row", "flow-children": "row", noFocusRing: true, ...{
                                 onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node),
-                            }, style: { width: "100%" }, children: [SP_JSX.jsx("style", { children: `.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }` }), (() => {
-                                    const LanguageDropdown = DFL.DropdownItem;
-                                    return (SP_JSX.jsx(LanguageDropdown, { label: SP_JSX.jsx("span", { style: { fontSize: "13px", lineHeight: "18px" }, children: t.language }), childrenContainerWidth: "min", rgOptions: [
-                                            { data: "system", label: t.systemLanguage },
-                                            { data: "id", label: "Indonesia" },
-                                            { data: "en", label: "English" },
-                                        ], selectedOption: settings.language, renderButtonValue: (element) => (SP_JSX.jsx("span", { style: {
-                                                display: "block",
-                                                minWidth: "0",
-                                                textAlign: "left",
-                                            }, children: element })), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node), onChange: (opt) => updateSettings({
-                                            ...settings,
-                                            language: opt.data,
-                                        }) }));
-                                })()] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: SP_JSX.jsx("span", { style: { fontSize: "13px", lineHeight: "18px" }, children: t.qamTab }), checked: settings.qamTab, onChange: (value) => updateSettings({ ...settings, qamTab: value }) }) }), settings.qamTab ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
+                            }, style: { width: "100%" }, children: [SP_JSX.jsx("style", { children: `.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }` }), SP_JSX.jsx(AnyDropdown, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.language }), childrenContainerWidth: "min", rgOptions: [
+                                        { data: "system", label: t.systemLanguage },
+                                        { data: "id", label: "Indonesia" },
+                                        { data: "en", label: "English" },
+                                    ], selectedOption: settings.language, renderButtonValue: (element) => (SP_JSX.jsx("span", { style: {
+                                            display: "block",
+                                            minWidth: "0",
+                                            textAlign: "left",
+                                        }, children: element })), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node), onChange: (opt) => updateSettings({
+                                        ...settings,
+                                        language: opt.data,
+                                    }) })] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.qamTab }), checked: settings.qamTab, onChange: (value) => updateSettings({ ...settings, qamTab: value }) }) }), settings.qamTab ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
                                 display: "flex",
                                 flexDirection: "column",
                                 gap: "6px",
@@ -2941,46 +2867,14 @@ function Content(props = {}) {
                                                 flexShrink: 0,
                                                 color: "#9ecbff",
                                                 fontSize: "12px",
-                                            }, children: qamOwnIndex + 1 }), SP_JSX.jsx("span", { style: {
-                                                flex: 1,
-                                                minWidth: 0,
-                                                overflow: "hidden",
-                                                textOverflow: "ellipsis",
-                                                whiteSpace: "nowrap",
-                                            }, children: "Friend Activity" }), (() => {
-                                            const MoveButton = DFL.DialogButtonSecondary;
-                                            const moveStyle = {
-                                                width: "34px",
-                                                minWidth: "34px",
-                                                height: "28px",
-                                                minHeight: "28px",
-                                                padding: "6px 0",
-                                                flexShrink: 0,
-                                            };
-                                            return (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(MoveButton, { "aria-label": t.moveUp, title: t.moveUp, disabled: qamOwnIndex === 0, onClick: () => moveQamTab(qamOwnIndex - 1), style: moveStyle, children: SP_JSX.jsx(FaChevronUp, { size: 13, style: { display: "block", margin: "0 auto" } }) }), SP_JSX.jsx(MoveButton, { "aria-label": t.moveDown, title: t.moveDown, disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamOwnIndex + 1), style: moveStyle, children: SP_JSX.jsx(FaChevronDown, { size: 13, style: { display: "block", margin: "0 auto" } }) })] }));
-                                        })()] }), qamTabs
+                                            }, children: qamOwnIndex + 1 }), SP_JSX.jsx("span", { style: { flex: 1, ...ELLIPSIS }, children: "Friend Activity" }), SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { "aria-label": t.moveUp, title: t.moveUp, disabled: qamOwnIndex === 0, onClick: () => moveQamTab(qamOwnIndex - 1), style: moveButtonStyle, children: SP_JSX.jsx(FaChevronUp, { size: 13, style: { display: "block", margin: "0 auto" } }) }), SP_JSX.jsx(AnyButton, { "aria-label": t.moveDown, title: t.moveDown, disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamOwnIndex + 1), style: moveButtonStyle, children: SP_JSX.jsx(FaChevronDown, { size: 13, style: { display: "block", margin: "0 auto" } }) })] })] }), qamTabs
                                     .slice(qamOwnIndex)
                                     .map((tab, index) => renderQamRow(tab, qamOwnIndex + index + 2)), SP_JSX.jsx(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: {
                                         display: "flex",
                                         gap: "8px",
                                         width: "100%",
                                         paddingTop: "4px",
-                                    }, children: (() => {
-                                        const EdgeButton = DFL.DialogButtonSecondary;
-                                        const edgeStyle = {
-                                            flex: "1 1 0",
-                                            width: "calc(50% - 4px)",
-                                            minWidth: 0,
-                                            height: "40px",
-                                            minHeight: "40px",
-                                            padding: "10px 8px",
-                                            fontFamily: "inherit",
-                                            fontSize: "13px",
-                                            fontWeight: 400,
-                                            lineHeight: 1.55,
-                                        };
-                                        return (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(EdgeButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeStyle, children: t.toTop }), SP_JSX.jsx(EdgeButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeStyle, children: t.toBottom })] }));
-                                    })() })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
+                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
                                 width: "100%",
                                 padding: "8px 0 2px",
                                 textAlign: "center",
@@ -3009,54 +2903,42 @@ function Content(props = {}) {
                                     gap: "10px",
                                     alignItems: "flex-start",
                                     width: "100%",
-                                }, children: [SP_JSX.jsx(ProfileLink, { url: ownerProfileUrl, name: ownerName || "Steam", openProfileText: t.openProfile, style: {
+                                }, children: [SP_JSX.jsx(ProfileLink, { url: owner.profileUrl, name: owner.name || "Steam", openProfileText: t.openProfile, style: {
                                             display: "inline-flex",
                                             padding: "2px",
                                             margin: "-2px",
                                             flexShrink: 0,
-                                        }, children: SP_JSX.jsx(Avatar, { src: ownerAvatar, name: ownerName || "?", size: 40 }) }), SP_JSX.jsxs("div", { className: "friend-activity-status-field", style: { flex: 1, minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-post-button.DialogButton.Secondary { box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-post-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-post-button.DialogButton.Secondary:disabled, button.friend-activity-post-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-post-button.DialogButton.Secondary:focus, button.friend-activity-post-button.DialogButton.Secondary:focus-visible, button.friend-activity-post-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; } button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }` }), (() => {
-                                                const StatusField = DFL.TextField;
-                                                return (SP_JSX.jsx(StatusField, { placeholder: t.postPlaceholder, value: statusText, onChange: (e) => setStatusText(e.target.value), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node) }));
-                                            })()] })] }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: {
+                                        }, children: SP_JSX.jsx(Avatar, { src: owner.avatar, name: owner.name || "?", size: 40 }) }), SP_JSX.jsxs("div", { className: "friend-activity-status-field", style: { flex: 1, minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-post-button", "box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important;")} button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }` }), SP_JSX.jsx(AnyTextField, { placeholder: t.postPlaceholder, value: statusText, onChange: (e) => setStatusText(e.target.value), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node) })] })] }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: {
                                     display: "flex",
                                     gap: "10px",
                                     alignItems: "center",
                                     width: "100%",
-                                }, children: [SP_JSX.jsx("div", { style: { width: "40px", flexShrink: 0 } }), (() => {
-                                        const PostButton = DFL.DialogButtonSecondary;
-                                        return (SP_JSX.jsx(PostButton, { className: "friend-activity-post-button", onClick: postStatus, disabled: !statusText.trim() || postingStatus, style: {
-                                                width: "82px",
-                                                minWidth: "82px",
-                                                height: "36px",
-                                                minHeight: "36px",
-                                                maxHeight: "36px",
-                                                boxSizing: "border-box",
-                                                padding: "0 12px",
-                                                flexShrink: 0,
+                                }, children: [SP_JSX.jsx("div", { style: { width: "40px", flexShrink: 0 } }), SP_JSX.jsx(AnyButton, { className: "friend-activity-post-button", onClick: postStatus, disabled: !statusText.trim() || postingStatus, style: {
+                                            width: "82px",
+                                            minWidth: "82px",
+                                            height: "36px",
+                                            minHeight: "36px",
+                                            maxHeight: "36px",
+                                            boxSizing: "border-box",
+                                            padding: "0 12px",
+                                            flexShrink: 0,
+                                            fontFamily: "inherit",
+                                            fontSize: "13px",
+                                            fontWeight: 700,
+                                            lineHeight: 1.55,
+                                            background: "#1a9fff",
+                                            backgroundColor: "#1a9fff",
+                                            color: "#ffffff",
+                                            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32)",
+                                        }, children: SP_JSX.jsx("span", { style: {
                                                 fontFamily: "inherit",
                                                 fontSize: "13px",
                                                 fontWeight: 700,
                                                 lineHeight: 1.55,
-                                                background: "#1a9fff",
-                                                backgroundColor: "#1a9fff",
                                                 color: "#ffffff",
-                                                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32)",
-                                            }, children: SP_JSX.jsx("span", { style: {
-                                                    fontFamily: "inherit",
-                                                    fontSize: "13px",
-                                                    fontWeight: 700,
-                                                    lineHeight: 1.55,
-                                                    color: "#ffffff",
-                                                }, children: t.post }) }));
-                                    })(), (() => {
-                                        const selectedApp = selectedTag && selectedTag.appid === tagApp
-                                            ? selectedTag
-                                            : apps.find((app) => app.appid === tagApp);
-                                        const showLogo = Boolean(selectedApp);
-                                        return (SP_JSX.jsx(IconAction, { label: selectedApp
-                                                ? `${t.selectedTag}: ${selectedApp.name}`
-                                                : t.addTag, onClick: openTagMenu, active: Boolean(selectedApp), compact: true, image: showLogo, className: showLogo ? "friend-activity-tag-logo" : undefined, children: selectedApp ? (SP_JSX.jsx(SquareGameLogo, { appid: selectedApp.appid, iconUrl: selectedApp.iconUrl, name: selectedApp.name, size: 36, radius: 18 })) : (SP_JSX.jsx(FaTag, { size: 15 })) }));
-                                    })(), SP_JSX.jsx(IconAction, { label: t.refresh, onClick: () => load("", false), disabled: loading, compact: true, children: SP_JSX.jsx(FaSyncAlt, { size: 15 }) })] })] }) }), loading && !items.length ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.85 }, children: t.loading }) })) : null, status ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.85 }, children: status }) })) : null, items.map((item) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(Card, { item: item, t: t, ownerName: ownerName, onAction: onAction, onDeleteStatus: deleteStatus }) }, item.key))), next ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { className: "friend-activity-load-older-button", onClickCapture: captureLoadOlderSnapshot, style: { width: "100%" }, children: [SP_JSX.jsx("style", { children: `@keyframes friend-activity-load-older-spin { to { transform: rotate(360deg); } } .friend-activity-load-older-spinner { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(127,127,127,0.38); border-top-color: currentColor; animation: friend-activity-load-older-spin 0.75s linear infinite; flex: 0 0 auto; }` }), SP_JSX.jsx(DFL.ButtonItem, { layout: "below", onClick: loadOlder, children: SP_JSX.jsxs("span", { "aria-label": loadingOlder ? t.loadingOlder : t.loadOlder, "aria-busy": loadingOlder, style: {
+                                            }, children: t.post }) }), SP_JSX.jsx(IconAction, { label: selectedApp
+                                            ? `${t.selectedTag}: ${selectedApp.name}`
+                                            : t.addTag, onClick: openTagMenu, active: Boolean(selectedApp), compact: true, image: showLogo, className: showLogo ? "friend-activity-tag-logo" : undefined, children: selectedApp ? (SP_JSX.jsx(SquareGameLogo, { appid: selectedApp.appid, iconUrl: selectedApp.iconUrl, name: selectedApp.name, size: 36, radius: 18 })) : (SP_JSX.jsx(FaTag, { size: 15 })) }), SP_JSX.jsx(IconAction, { label: t.refresh, onClick: () => load("", false), disabled: loading, compact: true, children: SP_JSX.jsx(FaSyncAlt, { size: 15 }) })] })] }) }), loading && !items.length ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.85 }, children: t.loading }) })) : null, status ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx("div", { style: { fontSize: "12px", opacity: 0.85 }, children: status }) })) : null, items.map((item) => (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(Card, { item: item, t: t, ownerName: owner.name, onAction: onAction, onDeleteStatus: deleteStatus }) }, item.key))), next ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { className: "friend-activity-load-older-button", onClickCapture: captureLoadOlderSnapshot, style: { width: "100%" }, children: [SP_JSX.jsx("style", { children: `@keyframes friend-activity-load-older-spin { to { transform: rotate(360deg); } } .friend-activity-load-older-spinner { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(127,127,127,0.38); border-top-color: currentColor; animation: friend-activity-load-older-spin 0.75s linear infinite; flex: 0 0 auto; }` }), SP_JSX.jsx(DFL.ButtonItem, { layout: "below", onClick: loadOlder, children: SP_JSX.jsxs("span", { "aria-label": loadingOlder ? t.loadingOlder : t.loadOlder, "aria-busy": loadingOlder, style: {
                                         display: "inline-flex",
                                         alignItems: "center",
                                         justifyContent: "center",

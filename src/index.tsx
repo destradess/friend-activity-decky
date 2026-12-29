@@ -18,6 +18,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { FaArrowLeft, FaChevronDown, FaChevronUp, FaRegComment, FaTag, FaSyncAlt, FaThumbsUp, FaTrashAlt, FaUsers } from "react-icons/fa";
 import { BsGearFill } from "react-icons/bs";
 
+const AnyButton: any = DialogButtonSecondary;
+const AnyDropdown: any = DropdownItem;
+const AnyTextField: any = TextField;
+const AnyFocusable: any = Focusable;
+
 type VoteAction = {
   kind: string;
   id?: string;
@@ -107,14 +112,13 @@ type ActionResult = {
   item?: FeedItem | null;
   comment?: FeedComment | null;
   totalCount?: number | null;
-  verifiedInFeed?: boolean;
 };
 type Lang = "id" | "en";
 type LanguageSetting = "system" | Lang;
-type TagApp = { appid: string; name: string; source?: string; iconUrl?: string };
+type TagApp = { appid: string; name: string; iconUrl?: string };
 type SearchResult = { ok: boolean; message?: string; apps?: TagApp[] };
 type Settings = { language: LanguageSetting; resolvedLanguage: Lang; systemLanguage?: Lang; qamTab: boolean; qamPosition: string };
-const PLUGIN_VERSION = "1.1.98";
+const PLUGIN_VERSION = "1.1.99";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -135,17 +139,13 @@ const STR = {
     searchGames: "Cari judul game di Steam", searching: "Mencari di katalog Steam...",
     noSearchResults: "Game tidak ditemukan",
     language: "Bahasa", systemLanguage: "Bahasa Sistem", qamTab: "Tab di QAM",
-    qamTabDesc: "Tampilkan tab sendiri di Quick Access Menu Steam",
-    qamPosition: "Urutan tab di QAM", posFirst: "Pertama", posSecond: "Kedua",
-    posThird: "Ketiga", posLast: "Terakhir",
+    qamPosition: "Urutan tab di QAM",
     moveUp: "Naikkan Friend Activity", moveDown: "Turunkan Friend Activity",
     toTop: "Ke atas", toBottom: "Ke bawah",
     tabNotifications: "Notifikasi", tabRemotePlay: "Remote Play",
     tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
     tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
     tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
-    posNote: "Posisi di antara tab plugin QAM, sesudah tab bawaan Steam. Tutup lalu buka lagi QAM supaya urutan baru terlihat.",
-    feedLangNote: "Bahasa label plugin dan feed mengikuti pilihan ini.",
     sent: "terkirim", failed: "gagal terkirim", status: "Status", comment: "Komentar", statusPendingFeed: "Status belum tampil di Beranda",
     deleteStatus: "Hapus status", deleteStatusTitle: "Hapus status ini?", deleteStatusBody: "Status akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteStatusFailed: "Status gagal dihapus",
     deleteComment: "Hapus komentar", deleteCommentTitle: "Hapus komentar ini?", deleteCommentBody: "Komentar akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteCommentFailed: "Komentar gagal dihapus", justNow: "Baru saja",
@@ -169,23 +169,19 @@ const STR = {
     searchGames: "Search Steam game titles", searching: "Searching the Steam catalog...",
     noSearchResults: "No games found",
     language: "Language", systemLanguage: "System language", qamTab: "QAM Tab",
-    qamTabDesc: "Show its own tab in the Steam Quick Access Menu",
-    qamPosition: "Tab order in QAM", posFirst: "First", posSecond: "Second",
-    posThird: "Third", posLast: "Last",
+    qamPosition: "Tab order in QAM",
     moveUp: "Move Friend Activity up", moveDown: "Move Friend Activity down",
     toTop: "To the top", toBottom: "To the bottom",
     tabNotifications: "Notifications", tabRemotePlay: "Remote Play",
     tabVoiceChat: "Voice Chat", tabFriends: "Friends",
     tabQuickSettings: "Quick settings", tabPerformance: "Performance",
     tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
-    posNote: "Position among QAM plugin tabs, after the built-in Steam tabs. Close and reopen QAM to see the new order.",
-    feedLangNote: "Plugin labels and the feed follow this choice.",
     sent: "sent", failed: "failed to send", status: "Status", comment: "Comment", statusPendingFeed: "Status is not showing in Home yet",
     deleteStatus: "Delete status", deleteStatusTitle: "Delete this status?", deleteStatusBody: "The status will be deleted from Steam and cannot be restored.", deleteStatusFailed: "Status could not be deleted",
     deleteComment: "Delete comment", deleteCommentTitle: "Delete this comment?", deleteCommentBody: "The comment will be deleted from Steam and cannot be restored.", deleteCommentFailed: "Comment could not be deleted", justNow: "Just now",
   },
 } as const;
-type Strings = typeof STR.id;
+type Strings = { [K in keyof typeof STR.id]: string };
 
 const getFeed = callable<[start: string, language: string], FeedResult>("get_feed");
 const setAnalogScrollActive = callable<[token: string, active: boolean], { ok: boolean; active: boolean }>("set_analog_scroll_active");
@@ -250,7 +246,6 @@ let qamOrderPatchInstalled = false;
 let ownQamEntry: any = null;
 const qamTabArrays = new Set<any[]>();
 const qamPublishPending = new Set<any[]>();
-let qamMountedRefreshVersion = "";
 const qamInnerColumns = new WeakMap<any, any>();
 
 declare const DFL: any;
@@ -396,7 +391,7 @@ function qamComponentSource(value: any) {
   return typeof value.type === "function" ? value.type.toString() : "";
 }
 
-function FriendQamColumn(props: any) {
+function useQamPlacementTick() {
   const [, setPlacementTick] = useState(0);
   useEffect(() => {
     const onPlacement = () => setPlacementTick((value) => value + 1);
@@ -404,6 +399,10 @@ function FriendQamColumn(props: any) {
     return () =>
       window.removeEventListener("friend-activity-qam-placement", onPlacement);
   }, []);
+}
+
+function FriendQamColumn(props: any) {
+  useQamPlacementTick();
   const OriginalColumn = props.__friendActivityColumn;
   const { __friendActivityColumn, ...rest } = props;
   arrangeQamTabs(rest.tabs);
@@ -414,16 +413,7 @@ function friendInnerColumn(OriginalColumn: any) {
   let wrapped = qamInnerColumns.get(OriginalColumn);
   if (!wrapped) {
     wrapped = function FriendInnerColumn(props: any) {
-      const [, setPlacementTick] = useState(0);
-      useEffect(() => {
-        const onPlacement = () => setPlacementTick((value) => value + 1);
-        window.addEventListener("friend-activity-qam-placement", onPlacement);
-        return () =>
-          window.removeEventListener(
-            "friend-activity-qam-placement",
-            onPlacement,
-          );
-      }, []);
+      useQamPlacementTick();
       arrangeQamTabs(props.tabs);
       return <OriginalColumn {...props} />;
     };
@@ -534,7 +524,6 @@ function refreshMountedQamEntries() {
     const container = document.getElementById("root");
     if (!container) return;
     const arrays = new Set<any[]>();
-    let replacedWrapper = false;
     const seen = new Set<any>();
     const stack = [DFL.getReactRoot(container)];
     while (stack.length) {
@@ -572,7 +561,6 @@ function refreshMountedQamEntries() {
         if (node.alternate) {
           node.alternate.key = `stale-${PLUGIN_VERSION}`;
         }
-        replacedWrapper = true;
       }
       if (typeName === "FriendInnerColumn" && node.child?.type) {
         let original = node.child;
@@ -592,7 +580,6 @@ function refreshMountedQamEntries() {
             node.alternate.type = nextType;
             node.alternate.elementType = nextType;
           }
-          replacedWrapper = true;
         }
       } else if (
         typeName === "FriendQamColumn" &&
@@ -604,13 +591,9 @@ function refreshMountedQamEntries() {
           node.alternate.type = FriendQamColumn;
           node.alternate.elementType = FriendQamColumn;
         }
-        replacedWrapper = true;
       }
     }
     arrays.forEach((tabs) => arrangeQamTabs(tabs));
-    if (arrays.size || replacedWrapper) {
-      qamMountedRefreshVersion = PLUGIN_VERSION;
-    }
   } catch (e) {}
 }
 
@@ -932,6 +915,128 @@ function destroyHiddenView() {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const FOCUS_RING = "0 0 0 2px rgba(255,255,255,0.92)";
+const FOCUS_BG = "rgba(26,159,255,0.16)";
+const SURFACE = "rgba(255,255,255,0.08)";
+const SMALL_TEXT = { fontSize: "12px", opacity: 0.8, padding: "8px 2px" };
+const ELLIPSIS = {
+  minWidth: 0,
+  overflow: "hidden",
+  textOverflow: "ellipsis",
+  whiteSpace: "nowrap" as const,
+};
+const SETTINGS_LABEL = { fontSize: "13px", lineHeight: "18px" };
+const squareStyle = (size: number, radius = 4) => ({
+  width: `${size}px`,
+  height: `${size}px`,
+  borderRadius: `${radius}px`,
+  flexShrink: 0,
+});
+
+function useFocused() {
+  const [focused, setFocused] = useState(false);
+  return {
+    focused,
+    onFocus: () => setFocused(true),
+    onBlur: () => setFocused(false),
+  };
+}
+
+function isVisibleElement(element: HTMLElement | null | undefined) {
+  if (!element) return false;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
+}
+
+type ScrollSnapshot = { element: HTMLElement; top: number; left: number };
+
+function captureScrollers(start: HTMLElement | null) {
+  const scrollers: ScrollSnapshot[] = [];
+  let node: HTMLElement | null = start;
+  while (node) {
+    if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+      scrollers.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
+    }
+    node = node.parentElement;
+  }
+  return scrollers;
+}
+
+function restoreScrollers(scrollers: ScrollSnapshot[]) {
+  scrollers.forEach((entry) => {
+    if (entry.element.isConnected) {
+      entry.element.scrollTop = entry.top;
+      entry.element.scrollLeft = entry.left;
+    }
+  });
+}
+
+function scheduleRestore(restore: () => void, delays: number[]) {
+  delays.forEach((delay) => window.setTimeout(restore, delay));
+}
+
+function modalCss(className: string, width: string, extra = "") {
+  return `.${className} .DialogContent { width: ${width} !important; max-width: calc(100vw - 32px) !important; min-width: 0 !important; ${extra} box-sizing: border-box !important; } .${className} .DialogContent_InnerWidth, .${className} .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`;
+}
+
+function primaryButtonCss(className: string, extra = "") {
+  const button = `button.${className}.DialogButton.Secondary`;
+  return `${button} { ${extra} font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } ${button} span { font-weight: 700 !important; color: #ffffff !important; } ${button}:disabled, ${button}.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } ${button}:focus, ${button}:focus-visible, ${button}.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; }`;
+}
+
+function InlineLink(props: {
+  className: string;
+  label: string;
+  title: string;
+  data?: Record<string, string | undefined>;
+  style?: any;
+  onOpen: (opener: HTMLElement | null) => void;
+  onRef?: (element: HTMLElement | null) => void;
+  children: any;
+}) {
+  const focus = useFocused();
+  const linkRef = useRef<HTMLElement | null>(null);
+  const open = (event?: any) => {
+    props.onOpen(
+      (event?.currentTarget as HTMLElement | undefined) ||
+        linkRef.current ||
+        (document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null),
+    );
+  };
+  return (
+    <Focusable
+      ref={(element: HTMLElement | null) => {
+        linkRef.current = element;
+        props.onRef?.(element);
+      }}
+      className={props.className}
+      {...props.data}
+      aria-label={props.label}
+      title={props.title}
+      noFocusRing
+      onActivate={open}
+      onClick={open}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
+      style={{
+        display: "inline-flex",
+        verticalAlign: "baseline",
+        padding: "1px 3px",
+        margin: "-1px -3px",
+        borderRadius: "5px",
+        cursor: "pointer",
+        boxShadow: focus.focused ? FOCUS_RING : "none",
+        background: focus.focused ? FOCUS_BG : "transparent",
+        ...(props.style || {}),
+      }}
+    >
+      {props.children}
+    </Focusable>
+  );
+}
+
 function Avatar(props: { src: string; name: string; size: number }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [props.src]);
@@ -940,16 +1045,13 @@ function Avatar(props: { src: string; name: string; size: number }) {
     return (
       <div
         style={{
-          width: `${props.size}px`,
-          height: `${props.size}px`,
-          borderRadius: "4px",
+          ...squareStyle(props.size),
           background: "rgba(255,255,255,0.14)",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
           fontWeight: 700,
           fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
-          flexShrink: 0,
         }}
       >
         {initial}
@@ -962,13 +1064,10 @@ function Avatar(props: { src: string; name: string; size: number }) {
       alt=""
       onError={() => setFailed(true)}
       style={{
-        width: `${props.size}px`,
-        height: `${props.size}px`,
-        borderRadius: "4px",
+        ...squareStyle(props.size),
         objectFit: "cover",
         display: "block",
-        flexShrink: 0,
-        background: "rgba(255,255,255,0.08)",
+        background: SURFACE,
       }}
     />
   );
@@ -1109,14 +1208,11 @@ function SquareGameLogo(props: {
   return (
     <span
       style={{
-        width: `${props.size}px`,
-        height: `${props.size}px`,
-        flexShrink: 0,
+        ...squareStyle(props.size, props.radius ?? 6),
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
         overflow: "hidden",
-        borderRadius: `${props.radius ?? 6}px`,
         background: showImage ? "transparent" : "rgba(255,255,255,0.09)",
       }}
     >
@@ -1127,12 +1223,10 @@ function SquareGameLogo(props: {
           draggable={false}
           onError={() => setStage((value) => value + (props.iconUrl && value === 0 ? 1 : 2))}
           style={{
-            width: `${props.size}px`,
-            height: `${props.size}px`,
+            ...squareStyle(props.size, props.radius ?? 6),
             display: "block",
             objectFit: "cover",
             objectPosition: "center",
-            borderRadius: `${props.radius ?? 6}px`,
           }}
         />
       ) : (
@@ -1161,12 +1255,7 @@ function TagMenuLabel(props: { app?: TagApp; name: string }) {
         radius={16}
       />
       <span
-        style={{
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap",
-        }}
+        style={ELLIPSIS}
       >
         {props.name}
       </span>
@@ -1224,7 +1313,6 @@ function TagSearchModal(props: {
     ...local,
     ...catalog.filter((app) => !seen.has(app.appid)),
   ].slice(0, 30);
-  const RowButton: any = DialogButtonSecondary;
   const choose = (app: TagApp | null) => {
     props.onSelect(app);
     props.onClose();
@@ -1249,7 +1337,7 @@ function TagSearchModal(props: {
       modalClassName="friend-activity-tag-popup"
     >
       <style>
-        {`.friend-activity-tag-popup .DialogContent { width: min(360px, calc(100vw - 32px)) !important; max-width: calc(100vw - 32px) !important; min-width: 0 !important; padding: 20px 16px !important; box-sizing: border-box !important; } .friend-activity-tag-popup .DialogContent_InnerWidth, .friend-activity-tag-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`}
+        {modalCss("friend-activity-tag-popup", "min(360px, calc(100vw - 32px))", "padding: 20px 16px !important;")}
       </style>
       <Focusable
         flow-children="column"
@@ -1287,36 +1375,26 @@ function TagSearchModal(props: {
             marginTop: "10px",
           }}
         >
-          <RowButton
+          <AnyButton
             onClick={() => choose(null)}
             onActivate={() => choose(null)}
             style={rowStyle(props.selectedAppid === "0")}
           >
             <TagMenuLabel name={props.t.noTag} />
-          </RowButton>
+          </AnyButton>
           {results.map((app) => (
-            <RowButton
+            <AnyButton
               key={app.appid}
               onClick={() => choose(app)}
               onActivate={() => choose(app)}
               style={rowStyle(props.selectedAppid === app.appid)}
             >
               <TagMenuLabel app={app} name={app.name} />
-            </RowButton>
+            </AnyButton>
           ))}
-          {searching ? (
-            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
-              {props.t.searching}
-            </div>
-          ) : null}
-          {!searching && term && !results.length ? (
-            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
-              {props.t.noSearchResults}
-            </div>
-          ) : null}
-          {searchFailed ? (
-            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
-              {props.t.noSearchResults}
+          {searching || searchFailed || (term && !results.length) ? (
+            <div style={SMALL_TEXT}>
+              {searching ? props.t.searching : props.t.noSearchResults}
             </div>
           ) : null}
         </Focusable>
@@ -1339,7 +1417,7 @@ function IconAction(props: {
   className?: string;
   children: any;
 }) {
-  const [focused, setFocused] = useState(false);
+  const focus = useFocused();
   const lastActivate = useRef(0);
   const activate = (event?: any) => {
     if (props.disabled) return;
@@ -1348,9 +1426,8 @@ function IconAction(props: {
     lastActivate.current = now;
     props.onClick(event);
   };
-  const ActionButton: any = DialogButtonSecondary;
   return (
-    <ActionButton
+    <AnyButton
       className={props.className}
       aria-label={props.label}
       title={props.label}
@@ -1358,10 +1435,10 @@ function IconAction(props: {
       disabled={Boolean(props.disabled)}
       onActivate={activate}
       onClick={activate}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
       style={{
-        boxShadow: focused
+        boxShadow: focus.focused
           ? "0 0 0 2px #ffffff"
           : props.rate && props.active
             ? "inset 0 0 0 1px rgba(255,255,255,0.55), 0 0 10px rgba(26,159,255,0.45)"
@@ -1401,7 +1478,72 @@ function IconAction(props: {
       >
         {props.children}
       </span>
-    </ActionButton>
+    </AnyButton>
+  );
+}
+
+function confirmDelete(
+  t: Strings,
+  title: string,
+  body: string,
+  okText: string,
+  onOK: () => Promise<void>,
+) {
+  let modal: any = null;
+  const close = () => modal?.Close();
+  modal = showModal(
+    <ConfirmModal
+      strTitle={title}
+      strDescription={body}
+      strOKButtonText={okText}
+      strCancelButtonText={t.close}
+      bDestructiveWarning
+      onCancel={close}
+      onOK={async () => {
+        close();
+        await onOK();
+      }}
+    />,
+  );
+}
+
+function StatusMessage(props: { text: string; marginBottom?: boolean }) {
+  if (!props.text) return null;
+  return (
+    <div
+      role="status"
+      style={{
+        fontSize: "11px",
+        opacity: 0.78,
+        ...(props.marginBottom ? { marginBottom: "8px" } : { marginTop: "7px" }),
+      }}
+    >
+      {props.text}
+    </div>
+  );
+}
+
+function BodyParagraphs(props: {
+  parts: string[];
+  renderPart: (part: string, index: number) => any;
+}) {
+  return (
+    <>
+      {props.parts.map((part, i) => (
+        <p
+          key={i}
+          style={{
+            whiteSpace: "pre-wrap",
+            fontSize: "13px",
+            lineHeight: 1.55,
+            opacity: 0.92,
+            margin: i === 0 ? "0" : "10px 0 0",
+          }}
+        >
+          {props.renderPart(part, i)}
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -1488,17 +1630,15 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
       }
     };
   }, [props.variant, settingsOpen]);
-  const HeaderFocusable: any = Focusable;
   const canTakeFocusWhenVisible = (node: any) => {
     const element = node?.m_element;
     return Boolean(element && element.getBoundingClientRect().width > 0);
   };
-  const strings = STR[language] || STR.id;
+  const strings = STR[language];
   const isQam = props.variant === "qam";
   const compactDeckyBack = settingsOpen && !isQam;
-  const GearButton: any = DialogButtonSecondary;
   const headerButton = (
-    <GearButton
+    <AnyButton
       className="friend-activity-settings-gear"
       fnCanTakeFocus={canTakeFocusWhenVisible}
       {...(!isQam
@@ -1548,7 +1688,7 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
           style={{ marginTop: "-4px", display: "block" }}
         />
       )}
-    </GearButton>
+    </AnyButton>
   );
   const subheaderTextStyle = isQam
     ? {
@@ -1567,7 +1707,7 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
         color: "rgba(255,255,255,0.92)",
       };
   return (
-    <HeaderFocusable
+    <AnyFocusable
       className={`friend-activity-header friend-activity-header-${props.variant || "decky"}`}
       flow-children="column"
       noFocusRing
@@ -1614,7 +1754,7 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
           </div>
         </>
       )}
-      <HeaderFocusable
+      <AnyFocusable
         flow-children="row"
         noFocusRing
         fnCanTakeFocus={canTakeFocusWhenVisible}
@@ -1659,26 +1799,26 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
             {headerButton}
           </>
         )}
-      </HeaderFocusable>
-    </HeaderFocusable>
+      </AnyFocusable>
+    </AnyFocusable>
   );
 }
 
 function NavBlock(props: { label: string; children: any; style?: any }) {
-  const [focused, setFocused] = useState(false);
+  const focus = useFocused();
   return (
     <Focusable
       aria-label={props.label}
       noFocusRing
       onActivate={() => {}}
       onClick={() => {}}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={focus.onFocus}
+      onBlur={focus.onBlur}
       style={{
         ...(props.style || {}),
         borderRadius: "8px",
-        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.85)" : "none",
-        background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+        boxShadow: focus.focused ? "0 0 0 2px rgba(255,255,255,0.85)" : "none",
+        background: focus.focused ? "rgba(255,255,255,0.05)" : "transparent",
       }}
     >
       {props.children}
@@ -1706,45 +1846,30 @@ function GameLink(props: {
   children?: any;
   style?: any;
 }) {
-  const [focused, setFocused] = useState(false);
   if (!props.appid || !/^\d+$/.test(props.appid)) {
     return <span style={props.style}>{props.children || props.name}</span>;
   }
-  const open = () => openGameStore(props.appid);
+  const label = `${props.openStoreText}: ${props.name}`;
   return (
-    <Focusable
+    <InlineLink
       className="friend-activity-game-link"
-      data-appid={props.appid}
-      data-game-name={props.name}
-      aria-label={`${props.openStoreText}: ${props.name}`}
-      title={`${props.openStoreText}: ${props.name}`}
-      noFocusRing
-      onActivate={open}
-      onClick={open}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      data={{ "data-appid": props.appid, "data-game-name": props.name }}
+      label={label}
+      title={label}
+      onOpen={() => openGameStore(props.appid)}
       style={{
-        display: "inline-flex",
-        verticalAlign: "baseline",
-        padding: "1px 3px",
-        margin: "-1px -3px",
-        borderRadius: "5px",
-        cursor: "pointer",
         color: "#66c0f4",
         fontWeight: 650,
         textDecoration: "underline",
         textDecorationColor: "rgba(102,192,244,0.45)",
         textUnderlineOffset: "2px",
-        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
         ...(props.style || {}),
       }}
     >
       {props.children || props.name}
-    </Focusable>
+    </InlineLink>
   );
 }
-
 function safeExternalUrl(value: string) {
   try {
     const raw = String(value || "").trim();
@@ -1815,16 +1940,13 @@ function restorePendingProfile() {
         doc.querySelectorAll(".friend-activity-profile-link"),
       ) as HTMLElement[],
   );
-  const target = candidates.find((element) => {
-    const rect = element.getBoundingClientRect();
-    return (
+  const target = candidates.find(
+    (element) =>
       element.dataset.profileUrl === pending.url &&
       element.dataset.profileName === pending.name &&
       element.textContent?.trim() === pending.text &&
-      rect.width > 0 &&
-      rect.height > 0
-    );
-  });
+      isVisibleElement(element),
+  );
   if (!target) {
     if (!pending.seenHidden) {
       pending.seenHidden = true;
@@ -1857,15 +1979,12 @@ function restorePendingProfile() {
     if (scroller?.isConnected) scroller.scrollTop = pending.scrollTop;
   };
   restore(true);
-  window.setTimeout(() => restore(true), 80);
-  window.setTimeout(() => restore(true), 300);
-  window.setTimeout(() => restore(false), 800);
-  window.setTimeout(() => restore(false), 1500);
-  window.setTimeout(() => restore(false), 2500);
+  scheduleRestore(() => restore(true), [80, 300]);
+  scheduleRestore(() => restore(false), [800, 1500, 2500]);
 }
 let pendingExternalLinkRestore: {
   opener: HTMLElement;
-  scrollers: { element: HTMLElement; top: number; left: number }[];
+  scrollers: ScrollSnapshot[];
   openedAt: number;
   timer: number;
 } | null = null;
@@ -1876,25 +1995,14 @@ function restoreExternalLinkFocus() {
   pendingExternalLinkRestore = null;
   window.clearInterval(pending.timer);
   const restore = () => {
-    pending.scrollers.forEach((entry) => {
-      if (entry.element.isConnected) {
-        entry.element.scrollTop = entry.top;
-        entry.element.scrollLeft = entry.left;
-      }
-    });
+    restoreScrollers(pending.scrollers);
     if (pending.opener.isConnected) {
       focusElement(pending.opener, 10);
-      pending.scrollers.forEach((entry) => {
-        if (entry.element.isConnected) {
-          entry.element.scrollTop = entry.top;
-          entry.element.scrollLeft = entry.left;
-        }
-      });
+      restoreScrollers(pending.scrollers);
     }
   };
   restore();
-  window.setTimeout(restore, 80);
-  window.setTimeout(restore, 300);
+  scheduleRestore(restore, [80, 300]);
 }
 
 function openExternalLink(value: string, opener?: HTMLElement | null) {
@@ -1909,21 +2017,7 @@ function openExternalLink(value: string, opener?: HTMLElement | null) {
       ? document.activeElement
       : null);
   if (target) {
-    const scrollers: { element: HTMLElement; top: number; left: number }[] = [];
-    let node: HTMLElement | null = target;
-    while (node) {
-      if (
-        node.scrollHeight > node.clientHeight ||
-        node.scrollWidth > node.clientWidth
-      ) {
-        scrollers.push({
-          element: node,
-          top: node.scrollTop,
-          left: node.scrollLeft,
-        });
-      }
-      node = node.parentElement;
-    }
+    const scrollers = captureScrollers(target);
     if (pendingExternalLinkRestore) {
       window.clearInterval(pendingExternalLinkRestore.timer);
     }
@@ -1943,12 +2037,10 @@ function openExternalLink(value: string, opener?: HTMLElement | null) {
         return;
       }
       const doc = pending.opener.ownerDocument;
-      const rect = pending.opener.getBoundingClientRect();
       if (
         age > 1200 &&
         doc.hasFocus() &&
-        rect.width > 0 &&
-        rect.height > 0 &&
+        isVisibleElement(pending.opener) &&
         pendingExternalLinkRestore === pending
       ) {
         restoreExternalLinkFocus();
@@ -1987,41 +2079,17 @@ function ExternalLink(props: {
   openLinkText: string;
   children: any;
 }) {
-  const [focused, setFocused] = useState(false);
-  const linkRef = useRef<HTMLElement | null>(null);
   const url = safeExternalUrl(props.url);
   if (!url) return <span>{props.children}</span>;
-  const open = (event?: any) => {
-    const opener =
-      (event?.currentTarget as HTMLElement | undefined) ||
-      linkRef.current ||
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    openExternalLink(url, opener);
-  };
   return (
-    <Focusable
-      ref={(element: HTMLElement | null) => {
-        linkRef.current = element;
-      }}
+    <InlineLink
       className="friend-activity-external-link"
-      data-url={url}
-      aria-label={`${props.openLinkText}: ${url}`}
+      data={{ "data-url": url }}
+      label={`${props.openLinkText}: ${url}`}
       title={url}
-      noFocusRing
-      onActivate={open}
-      onClick={open}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onOpen={(opener) => openExternalLink(url, opener)}
       style={{
-        display: "inline-flex",
-        verticalAlign: "baseline",
         maxWidth: "100%",
-        padding: "1px 3px",
-        margin: "-1px -3px",
-        borderRadius: "5px",
-        cursor: "pointer",
         color: "#66c0f4",
         fontWeight: 600,
         textDecoration: "underline",
@@ -2029,15 +2097,12 @@ function ExternalLink(props: {
         textUnderlineOffset: "2px",
         overflowWrap: "anywhere",
         wordBreak: "break-word",
-        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
       }}
     >
       {props.children}
-    </Focusable>
+    </InlineLink>
   );
 }
-
 function safeProfileUrl(value?: string) {
   try {
     const raw = String(value || "").trim();
@@ -2067,56 +2132,31 @@ function ProfileLink(props: {
   children: any;
   style?: any;
 }) {
-  const [focused, setFocused] = useState(false);
-  const linkRef = useRef<HTMLElement | null>(null);
   const url = safeProfileUrl(props.url);
   if (!url) return <span style={props.style}>{props.children}</span>;
-  const open = (event?: any) => {
-    const opener =
-      (event?.currentTarget as HTMLElement | undefined) ||
-      linkRef.current ||
-      (document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null);
-    openExternalLink(url, opener);
-  };
+  const label = `${props.openProfileText}: ${props.name}`;
   return (
-    <Focusable
-      ref={(element: HTMLElement | null) => {
-        linkRef.current = element;
+    <InlineLink
+      className="friend-activity-profile-link"
+      data={{ "data-profile-url": url, "data-profile-name": props.name }}
+      label={label}
+      title={label}
+      onOpen={(opener) => openExternalLink(url, opener)}
+      onRef={(element) => {
         if (element?.ownerDocument) {
           profileRestoreDocuments.add(element.ownerDocument);
         }
       }}
-      className="friend-activity-profile-link"
-      data-profile-url={url}
-      data-profile-name={props.name}
-      aria-label={`${props.openProfileText}: ${props.name}`}
-      title={`${props.openProfileText}: ${props.name}`}
-      noFocusRing
-      onActivate={open}
-      onClick={open}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
       style={{
-        display: "inline-flex",
-        verticalAlign: "baseline",
-        padding: "1px 3px",
-        margin: "-1px -3px",
-        borderRadius: "5px",
-        cursor: "pointer",
         color: "inherit",
         textDecoration: "none",
-        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
         ...(props.style || {}),
       }}
     >
       {props.children}
-    </Focusable>
+    </InlineLink>
   );
 }
-
 function trimRawUrl(value: string) {
   let url = value;
   while (/[.,;:!?]$/.test(url)) url = url.slice(0, -1);
@@ -2139,6 +2179,7 @@ function renderRichText(
   openStoreText: string,
   openLinkText: string,
   truncated = false,
+  rawLinks = true,
 ) {
   const gameRefs = (games || [])
     .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
@@ -2204,7 +2245,7 @@ function renderRichText(
 
     const rawUrlPattern = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
     let rawMatch: RegExpExecArray | null;
-    while ((rawMatch = rawUrlPattern.exec(rest))) {
+    while (rawLinks && (rawMatch = rawUrlPattern.exec(rest))) {
       const label = trimRawUrl(rawMatch[0]);
       const url = safeExternalUrl(label);
       if (!url) continue;
@@ -2278,40 +2319,7 @@ function renderTextWithGameLinks(
   games: GameRef[] | undefined,
   openStoreText: string,
 ) {
-  const refs = (games || [])
-    .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
-    .sort((a, b) => b.name.length - a.name.length);
-  if (!text || !refs.length) return text;
-
-  const nodes: any[] = [];
-  let rest = text;
-  let key = 0;
-  while (rest) {
-    let best: { game: GameRef; index: number } | null = null;
-    for (const game of refs) {
-      const index = rest.indexOf(game.name);
-      if (index >= 0 && (!best || index < best.index)) {
-        best = { game, index };
-      }
-    }
-    if (!best) {
-      nodes.push(rest);
-      break;
-    }
-    if (best.index > 0) nodes.push(rest.slice(0, best.index));
-    nodes.push(
-      <GameLink
-        key={`${best.game.appid}-${key++}`}
-        appid={best.game.appid}
-        name={best.game.name}
-        openStoreText={openStoreText}
-      >
-        {best.game.name}
-      </GameLink>,
-    );
-    rest = rest.slice(best.index + best.game.name.length);
-  }
-  return nodes;
+  return renderRichText(text, games, undefined, openStoreText, "", false, false);
 }
 
 function textHasGameLink(text: string, games: GameRef[] | undefined) {
@@ -2381,9 +2389,7 @@ function ImagePopup(props: {
       onCancel={() => props.onClose()}
       modalClassName="friend-activity-image-popup"
     >
-      <style>
-        {`.friend-activity-image-popup .DialogContent { width: min(1040px, calc(100vw - 64px)) !important; max-width: calc(100vw - 64px) !important; min-width: 0 !important; max-height: calc(100vh - 64px) !important; padding: 16px !important; box-sizing: border-box !important; overflow: hidden !important; } .friend-activity-image-popup .DialogContent_InnerWidth, .friend-activity-image-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`}
-      </style>
+      <style>{modalCss("friend-activity-image-popup", "min(1040px, calc(100vw - 64px))", "max-width: calc(100vw - 64px) !important; max-height: calc(100vh - 64px) !important; padding: 16px !important; overflow: hidden !important;")}</style>
       <div ref={rootRef}>
       <Focusable
         flow-children="column"
@@ -2400,7 +2406,7 @@ function ImagePopup(props: {
               width: "100%",
               minHeight: "240px",
               borderRadius: "8px",
-              background: "rgba(255,255,255,0.08)",
+              background: SURFACE,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -2455,7 +2461,7 @@ function FeedImage(props: {
   openStoreText?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const [focused, setFocused] = useState(false);
+  const focus = useFocused();
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const modalOpen = useRef(false);
   const lastOpen = useRef(0);
@@ -2474,14 +2480,7 @@ function FeedImage(props: {
     const opener =
       (wrap?.firstElementChild as HTMLElement | null) ||
       (document.activeElement as HTMLElement | null);
-    const scrollers: { element: HTMLElement; top: number; left: number }[] = [];
-    let node: HTMLElement | null = wrap;
-    while (node) {
-      if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
-        scrollers.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
-      }
-      node = node.parentElement;
-    }
+    const scrollers = captureScrollers(wrap);
     const doc = wrap?.ownerDocument || document;
     if (doc.scrollingElement) {
       const element = doc.scrollingElement as HTMLElement;
@@ -2492,16 +2491,10 @@ function FeedImage(props: {
     let closed = false;
     let modal: any = null;
     const restore = () => {
-      scrollers.forEach((entry) => {
-        entry.element.scrollTop = entry.top;
-        entry.element.scrollLeft = entry.left;
-      });
+      restoreScrollers(scrollers);
       if (opener && opener.isConnected) {
         focusElement(opener, 10);
-        scrollers.forEach((entry) => {
-          entry.element.scrollTop = entry.top;
-          entry.element.scrollLeft = entry.left;
-        });
+        restoreScrollers(scrollers);
       }
     };
     const close = () => {
@@ -2512,8 +2505,7 @@ function FeedImage(props: {
         if (modal?.Close) modal.Close();
         else modal?.close?.();
       } catch (e) {}
-      window.setTimeout(restore, 60);
-      window.setTimeout(restore, 280);
+      scheduleRestore(restore, [60, 280]);
     };
     modalOpen.current = true;
     modal = showModal(
@@ -2536,7 +2528,7 @@ function FeedImage(props: {
         width: "100%",
         minHeight: "120px",
         borderRadius: "7px",
-        background: "rgba(255,255,255,0.08)",
+        background: SURFACE,
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -2596,14 +2588,14 @@ function FeedImage(props: {
         noFocusRing
         onActivate={openImage}
         onClick={openImage}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
+        onFocus={focus.onFocus}
+        onBlur={focus.onBlur}
         style={{
           padding: "4px",
           borderRadius: "8px",
           cursor: "pointer",
-          boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
-          background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+          boxShadow: focus.focused ? FOCUS_RING : "none",
+          background: focus.focused ? "rgba(255,255,255,0.05)" : "transparent",
         }}
       >
         {content}
@@ -2726,7 +2718,7 @@ function DailyRows(props: { entries: DailyEntry[]; t: Strings }) {
                         borderRadius: "3px",
                         objectFit: "cover",
                         display: "block",
-                        background: "rgba(255,255,255,0.08)",
+                        background: SURFACE,
                       }}
                     />
                   ))}
@@ -2808,7 +2800,7 @@ function Card(props: {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteMessage, setDeleteMessage] = useState("");
   const [expanded, setExpanded] = useState(false);
-  const [readFocused, setReadFocused] = useState(false);
+  const readFocus = useFocused();
   const lastReadToggle = useRef(0);
   const toggleRead = () => {
     const now = Date.now();
@@ -2907,7 +2899,7 @@ function Card(props: {
     }
   };
 
-  const vote = (event?: any) => {
+  const vote = () => {
     if (!item.vote || voteBusy) return;
     void performVote(!voted);
   };
@@ -2959,20 +2951,12 @@ function Card(props: {
 
   const deleteComment = (comment: FeedComment) => {
     if (!comment.deleteComment || deletingCommentId) return;
-    let modal: any = null;
-    const close = () => {
-      if (modal) modal.Close();
-    };
-    modal = showModal(
-      <ConfirmModal
-        strTitle={props.t.deleteCommentTitle}
-        strDescription={props.t.deleteCommentBody}
-        strOKButtonText={props.t.deleteComment}
-        strCancelButtonText={props.t.close}
-        bDestructiveWarning
-        onCancel={close}
-        onOK={async () => {
-          close();
+    confirmDelete(
+      props.t,
+      props.t.deleteCommentTitle,
+      props.t.deleteCommentBody,
+      props.t.deleteComment,
+      async () => {
           setDeletingCommentId(comment.deleteComment?.id || comment.id || "busy");
           setCommentMessage("");
           try {
@@ -3009,27 +2993,18 @@ function Card(props: {
           } finally {
             setDeletingCommentId("");
           }
-        }}
-      />,
+      },
     );
   };
 
   const deleteStatus = () => {
     if (!item.deleteStatus || deleteBusy) return;
-    let modal: any = null;
-    const close = () => {
-      if (modal) modal.Close();
-    };
-    modal = showModal(
-      <ConfirmModal
-        strTitle={props.t.deleteStatusTitle}
-        strDescription={props.t.deleteStatusBody}
-        strOKButtonText={props.t.deleteStatus}
-        strCancelButtonText={props.t.close}
-        bDestructiveWarning
-        onCancel={close}
-        onOK={async () => {
-          close();
+    confirmDelete(
+      props.t,
+      props.t.deleteStatusTitle,
+      props.t.deleteStatusBody,
+      props.t.deleteStatus,
+      async () => {
           setDeleteBusy(true);
           setDeleteMessage("");
           try {
@@ -3042,8 +3017,7 @@ function Card(props: {
           } finally {
             setDeleteBusy(false);
           }
-        }}
-      />,
+      },
     );
   };
 
@@ -3168,18 +3142,10 @@ function Card(props: {
         <>
           {bodyHasRichLink ? (
             <div style={{ marginTop: "10px", padding: "4px" }}>
-              {visibleParagraphs.map((part, i) => (
-                <p
-                  key={i}
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    fontSize: "13px",
-                    lineHeight: 1.55,
-                    opacity: 0.92,
-                    margin: i === 0 ? "0" : "10px 0 0",
-                  }}
-                >
-                  {renderRichText(
+              <BodyParagraphs
+                parts={visibleParagraphs}
+                renderPart={(part, i) =>
+                  renderRichText(
                     part,
                     games,
                     item.links,
@@ -3188,29 +3154,19 @@ function Card(props: {
                     longBody &&
                       !expanded &&
                       i === visibleParagraphs.length - 1,
-                  )}
-                </p>
-              ))}
+                  )
+                }
+              />
             </div>
           ) : (
             <NavBlock
               label={visibleBody.slice(0, 160)}
               style={{ marginTop: "10px", padding: "4px" }}
             >
-              {paragraphs(visibleBody).map((part, i) => (
-                <p
-                  key={i}
-                  style={{
-                    whiteSpace: "pre-wrap",
-                    fontSize: "13px",
-                    lineHeight: 1.55,
-                    opacity: 0.92,
-                    margin: i === 0 ? "0" : "10px 0 0",
-                  }}
-                >
-                  {part}
-                </p>
-              ))}
+              <BodyParagraphs
+                parts={visibleParagraphs}
+                renderPart={(part) => part}
+              />
             </NavBlock>
           )}
           {longBody ? (
@@ -3218,10 +3174,10 @@ function Card(props: {
               aria-label={expanded ? props.t.close : props.t.readMore}
               onActivate={toggleRead}
               onClick={toggleRead}
-              onFocus={() => setReadFocused(true)}
-              onBlur={() => setReadFocused(false)}
+              onFocus={readFocus.onFocus}
+              onBlur={readFocus.onBlur}
               style={{
-                boxShadow: readFocused ? "0 0 0 2px #ffffff" : "none",
+                boxShadow: readFocus.focused ? "0 0 0 2px #ffffff" : "none",
                 display: "inline-block",
                 marginTop: "8px",
                 padding: "5px 9px",
@@ -3357,22 +3313,8 @@ function Card(props: {
           </Focusable>
         </>
       ) : null}
-      {voteMessage ? (
-        <div
-          role="status"
-          style={{ fontSize: "11px", opacity: 0.78, marginTop: "7px" }}
-        >
-          {voteMessage}
-        </div>
-      ) : null}
-      {deleteMessage ? (
-        <div
-          role="status"
-          style={{ fontSize: "11px", opacity: 0.78, marginTop: "7px" }}
-        >
-          {deleteMessage}
-        </div>
-      ) : null}
+      <StatusMessage text={voteMessage} />
+      <StatusMessage text={deleteMessage} />
       {showComments ? (
         <div style={{ marginTop: "12px" }}>
           {comments.map((c, i) => (
@@ -3440,14 +3382,7 @@ function Card(props: {
               ) : null}
             </div>
           ))}
-          {commentMessage ? (
-            <div
-              role="status"
-              style={{ fontSize: "11px", opacity: 0.78, marginBottom: "8px" }}
-            >
-              {commentMessage}
-            </div>
-          ) : null}
+          <StatusMessage text={commentMessage} marginBottom />
           <Focusable
             flow-children="column"
             noFocusRing
@@ -3468,7 +3403,7 @@ function Card(props: {
               style={{ minWidth: 0 }}
             >
               <style>
-                {`.friend-activity-comment-field input, .friend-activity-comment-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-send-comment-button.DialogButton.Secondary { width: fit-content !important; min-width: 0 !important; max-width: fit-content !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-send-comment-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:disabled, button.friend-activity-send-comment-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:focus, button.friend-activity-send-comment-button.DialogButton.Secondary:focus-visible, button.friend-activity-send-comment-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; }`}
+                {`.friend-activity-comment-field input, .friend-activity-comment-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-send-comment-button", "width: fit-content !important; min-width: 0 !important; max-width: fit-content !important;")}`}
               </style>
               <TextField
                 aria-label={props.t.writeComment}
@@ -3477,10 +3412,7 @@ function Card(props: {
                 onChange={(e: any) => setCommentText(e.target.value)}
               />
             </div>
-            {(() => {
-              const SendCommentButton: any = DialogButtonSecondary;
-              return (
-                <SendCommentButton
+                            <AnyButton
                   className="friend-activity-send-comment-button"
                   onClick={sendComment}
                   disabled={!commentText.trim() || commentBusy}
@@ -3512,9 +3444,7 @@ function Card(props: {
                   >
                     {props.t.sendComment}
                   </span>
-                </SendCommentButton>
-              );
-            })()}
+                </AnyButton>
           </Focusable>
         </div>
       ) : null}
@@ -3533,21 +3463,17 @@ function Content(props: { qam?: boolean } = {}) {
   } | null>(null);
   const [apps, setApps] = useState<TagApp[]>([]);
   const [settings, setSettingsState] = useState<Settings>(currentSettings);
-  const t = STR[resolvedLanguage(settings)] || STR.id;
+  const t = STR[resolvedLanguage(settings)];
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
   const [statusText, setStatusText] = useState("");
   const [postingStatus, setPostingStatus] = useState(false);
-  const [tagApp, setTagApp] = useState<string>(
-    currentTagSelection?.appid || "0",
-  );
   const [selectedTag, setSelectedTag] = useState<TagApp | null>(
     currentTagSelection,
   );
+  const tagApp = selectedTag?.appid || "0";
   const tagModalOpen = useRef(false);
-  const [ownerAvatar, setOwnerAvatar] = useState("");
-  const [ownerName, setOwnerName] = useState("");
-  const [ownerProfileUrl, setOwnerProfileUrl] = useState("");
+  const [owner, setOwner] = useState({ avatar: "", name: "", profileUrl: "" });
   const [showSettings, setShowSettings] = useState(false);
   const [qamColumn, setQamColumn] = useState<QamColumnState>(qamColumnState);
   const qamMigrated = useRef(false);
@@ -3555,6 +3481,21 @@ function Content(props: { qam?: boolean } = {}) {
   const homeRootRef = useRef<HTMLDivElement | null>(null);
   const langRef = useRef<Lang>(resolvedLanguage(settings));
   langRef.current = resolvedLanguage(settings);
+  const applySettings = (
+    input: Settings,
+    options: { publish?: boolean; qam?: boolean } = {},
+  ) => {
+    const normalized = normalizeSettings(input);
+    langRef.current = resolvedLanguage(normalized);
+    setSettingsState(normalized);
+    if (options.qam) applyQamTab(normalized);
+    if (options.publish) {
+      window.dispatchEvent(
+        new CustomEvent("friend-activity-settings", { detail: normalized }),
+      );
+    }
+    return normalized;
+  };
 
   useEffect(() => {
     const timer = window.setInterval(restorePendingProfile, 350);
@@ -3678,10 +3619,14 @@ function Content(props: { qam?: boolean } = {}) {
     });
     setNext(result.next || null);
     if (result.apps && result.apps.length) setApps(result.apps);
-    if (result.ownerAvatar) setOwnerAvatar(result.ownerAvatar);
-    if (result.ownerName) setOwnerName(result.ownerName);
-    if (result.ownerProfileUrl) setOwnerProfileUrl(result.ownerProfileUrl);
-    setStatus(fresh.length ? "" : (STR[langRef.current] || STR.id).noActivity);
+    if (result.ownerAvatar || result.ownerName || result.ownerProfileUrl) {
+      setOwner((prev) => ({
+        avatar: result.ownerAvatar || prev.avatar,
+        name: result.ownerName || prev.name,
+        profileUrl: result.ownerProfileUrl || prev.profileUrl,
+      }));
+    }
+    setStatus(fresh.length ? "" : (STR[langRef.current]).noActivity);
     return true;
   }, []);
 
@@ -3729,35 +3674,25 @@ function Content(props: { qam?: boolean } = {}) {
             Array.from(
               ownerDocument.querySelectorAll(".friend-activity-card"),
             ) as HTMLElement[]
-          ).filter((element) => {
-            const rect = element.getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-          });
+          ).filter(isVisibleElement);
           const card = cards[beforeCount] || cards[cards.length - 1];
           const loadButton = Array.from(
             ownerDocument.querySelectorAll(
               ".friend-activity-load-older-button button",
             ),
-          ).find((element) => {
-            const rect = (element as HTMLElement).getBoundingClientRect();
-            return rect.width > 0 && rect.height > 0;
-          }) as HTMLElement | undefined;
+          ).find((element) =>
+            isVisibleElement(element as HTMLElement),
+          ) as HTMLElement | undefined;
           const target =
             cards.length > beforeCount && card
               ? ((Array.from(
                   card.querySelectorAll("[aria-label]"),
-                ) as HTMLElement[]).find((element) => {
-                  const rect = element.getBoundingClientRect();
-                  return rect.width > 0 && rect.height > 0;
-                }) || card)
+                ) as HTMLElement[]).find(isVisibleElement) || card)
               : loadButton || card;
           if (!target) return;
           if (!force) {
             const active = ownerDocument.activeElement as HTMLElement | null;
-            const activeRect = active?.getBoundingClientRect();
-            const activeVisible = Boolean(
-              activeRect && activeRect.width > 0 && activeRect.height > 0,
-            );
+            const activeVisible = isVisibleElement(active);
             const activeIsLoadButton = Boolean(
               active?.closest(".friend-activity-load-older-button"),
             );
@@ -3781,9 +3716,8 @@ function Content(props: { qam?: boolean } = {}) {
       requestAnimationFrame(() =>
         requestAnimationFrame(() => restore(true)),
       );
-      window.setTimeout(() => restore(true), 150);
-      window.setTimeout(() => restore(false), 450);
-      window.setTimeout(() => restore(false), 900);
+      scheduleRestore(() => restore(true), [150]);
+      scheduleRestore(() => restore(false), [450, 900]);
     },
     [],
   );
@@ -3809,22 +3743,13 @@ function Content(props: { qam?: boolean } = {}) {
     (async () => {
       try {
         const saved = await getSettings();
-        if (saved) {
-          const normalized = normalizeSettings(saved);
-          langRef.current = resolvedLanguage(normalized);
-          setSettingsState(normalized);
-          applyQamTab(normalized);
-        }
+        if (saved) applySettings(saved, { qam: true });
       } catch (e) {}
       load("", false);
     })();
     const onSettings = (event: any) => {
       const saved = event.detail as Settings;
-      if (saved) {
-        const normalized = normalizeSettings(saved);
-        langRef.current = resolvedLanguage(normalized);
-        setSettingsState(normalized);
-      }
+      if (saved) applySettings(saved);
     };
     const onToggleSettings = () => {
       setShowSettings((value) => !value);
@@ -3832,8 +3757,6 @@ function Content(props: { qam?: boolean } = {}) {
     const onTagSelection = (event: any) => {
       const app = (event.detail || null) as TagApp | null;
       setSelectedTag(app);
-      setTagApp(app?.appid || "0");
-      setTagLogoFailedApp("");
     };
     window.addEventListener("friend-activity-settings", onSettings);
     window.addEventListener("friend-activity-toggle-settings", onToggleSettings);
@@ -3872,26 +3795,15 @@ function Content(props: { qam?: boolean } = {}) {
   }, []);
 
   const updateSettings = async (inputSettings: Settings) => {
-    const nextSettings = normalizeSettings(inputSettings);
+    const nextSettings = applySettings(inputSettings, {
+      publish: true,
+      qam: true,
+    });
     const langChanged =
       resolvedLanguage(nextSettings) !== resolvedLanguage(settings);
-    setSettingsState(nextSettings);
-    langRef.current = resolvedLanguage(nextSettings);
-    applyQamTab(nextSettings);
-    window.dispatchEvent(
-      new CustomEvent("friend-activity-settings", { detail: nextSettings }),
-    );
     try {
       const saved = await setSettings(nextSettings);
-      if (saved) {
-        const normalized = normalizeSettings(saved);
-        setSettingsState(normalized);
-        langRef.current = resolvedLanguage(normalized);
-        applyQamTab(normalized);
-        window.dispatchEvent(
-          new CustomEvent("friend-activity-settings", { detail: normalized }),
-        );
-      }
+      if (saved) applySettings(saved, { publish: true, qam: true });
     } catch (e) {}
     if (langChanged) load("", false);
   };
@@ -3921,7 +3833,7 @@ function Content(props: { qam?: boolean } = {}) {
       quietFailure?: boolean,
     ): Promise<ActionResult> => {
       ensureHiddenView();
-      const strings = STR[langRef.current] || STR.id;
+      const strings = STR[langRef.current];
       try {
         const result = await doAction(action);
         if (result.ok) {
@@ -4009,7 +3921,7 @@ function Content(props: { qam?: boolean } = {}) {
     return result;
   };
 
-  const openTagMenu = (event?: any) => {
+  const openTagMenu = () => {
     if (
       tagModalOpen.current &&
       document.querySelector(".friend-activity-tag-popup")
@@ -4088,6 +4000,17 @@ function Content(props: { qam?: boolean } = {}) {
     fontSize: "13px",
     lineHeight: "18px",
   };
+  const moveButtonStyle = {
+    width: "34px", minWidth: "34px", height: "28px", minHeight: "28px",
+    padding: "6px 0", flexShrink: 0,
+  };
+  const edgeButtonStyle = {
+    flex: "1 1 0", width: "calc(50% - 4px)", minWidth: 0,
+    height: "40px", minHeight: "40px", padding: "10px 8px",
+    fontFamily: "inherit", fontSize: "13px", fontWeight: 400, lineHeight: 1.55,
+  };
+  const selectedApp = selectedTag;
+  const showLogo = Boolean(selectedApp);
   const renderQamRow = (tab: QamTabInfo, number: number) => (
     <div key={tab.key} style={qamRowStyle}>
       <span
@@ -4101,13 +4024,7 @@ function Content(props: { qam?: boolean } = {}) {
         {number}
       </span>
       <span
-        style={{
-          flex: 1,
-          minWidth: 0,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap" as const,
-        }}
+        style={{ flex: 1, ...ELLIPSIS }}
       >
         {qamTabName(tab)}
       </span>
@@ -4149,12 +4066,9 @@ function Content(props: { qam?: boolean } = {}) {
               <style>
                 {`.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }`}
               </style>
-              {(() => {
-                const LanguageDropdown: any = DropdownItem;
-                return (
-                  <LanguageDropdown
+                                <AnyDropdown
                     label={
-                      <span style={{ fontSize: "13px", lineHeight: "18px" }}>
+                      <span style={SETTINGS_LABEL}>
                         {t.language}
                       </span>
                     }
@@ -4190,14 +4104,12 @@ function Content(props: { qam?: boolean } = {}) {
                       })
                     }
                   />
-                );
-              })()}
             </Focusable>
           </PanelSectionRow>
           <PanelSectionRow>
             <ToggleField
               label={
-                <span style={{ fontSize: "13px", lineHeight: "18px" }}>
+                <span style={SETTINGS_LABEL}>
                   {t.qamTab}
                 </span>
               }
@@ -4256,55 +4168,36 @@ function Content(props: { qam?: boolean } = {}) {
                     {qamOwnIndex + 1}
                   </span>
                   <span
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      overflow: "hidden",
-                      textOverflow: "ellipsis",
-                      whiteSpace: "nowrap",
-                    }}
+                    style={{ flex: 1, ...ELLIPSIS }}
                   >
                     Friend Activity
                   </span>
-                  {(() => {
-                    const MoveButton: any = DialogButtonSecondary;
-                    const moveStyle = {
-                      width: "34px",
-                      minWidth: "34px",
-                      height: "28px",
-                      minHeight: "28px",
-                      padding: "6px 0",
-                      flexShrink: 0,
-                    };
-                    return (
-                      <>
-                        <MoveButton
+                                        <>
+                        <AnyButton
                           aria-label={t.moveUp}
                           title={t.moveUp}
                           disabled={qamOwnIndex === 0}
                           onClick={() => moveQamTab(qamOwnIndex - 1)}
-                          style={moveStyle}
+                          style={moveButtonStyle}
                         >
                           <FaChevronUp
                             size={13}
                             style={{ display: "block", margin: "0 auto" }}
                           />
-                        </MoveButton>
-                        <MoveButton
+                        </AnyButton>
+                        <AnyButton
                           aria-label={t.moveDown}
                           title={t.moveDown}
                           disabled={qamOwnIndex === qamTabs.length}
                           onClick={() => moveQamTab(qamOwnIndex + 1)}
-                          style={moveStyle}
+                          style={moveButtonStyle}
                         >
                           <FaChevronDown
                             size={13}
                             style={{ display: "block", margin: "0 auto" }}
                           />
-                        </MoveButton>
+                        </AnyButton>
                       </>
-                    );
-                  })()}
                 </Focusable>
                 {qamTabs
                   .slice(qamOwnIndex)
@@ -4321,39 +4214,22 @@ function Content(props: { qam?: boolean } = {}) {
                     paddingTop: "4px",
                   }}
                 >
-                  {(() => {
-                    const EdgeButton: any = DialogButtonSecondary;
-                    const edgeStyle = {
-                      flex: "1 1 0",
-                      width: "calc(50% - 4px)",
-                      minWidth: 0,
-                      height: "40px",
-                      minHeight: "40px",
-                      padding: "10px 8px",
-                      fontFamily: "inherit",
-                      fontSize: "13px",
-                      fontWeight: 400,
-                      lineHeight: 1.55,
-                    };
-                    return (
-                      <>
-                        <EdgeButton
+                                        <>
+                        <AnyButton
                           disabled={qamOwnIndex === 0}
                           onClick={() => moveQamTab(0)}
-                          style={edgeStyle}
+                          style={edgeButtonStyle}
                         >
                           {t.toTop}
-                        </EdgeButton>
-                        <EdgeButton
+                        </AnyButton>
+                        <AnyButton
                           disabled={qamOwnIndex === qamTabs.length}
                           onClick={() => moveQamTab(qamTabs.length)}
-                          style={edgeStyle}
+                          style={edgeButtonStyle}
                         >
                           {t.toBottom}
-                        </EdgeButton>
+                        </AnyButton>
                       </>
-                    );
-                  })()}
                 </Focusable>
               </Focusable>
             </PanelSectionRow>
@@ -4420,8 +4296,8 @@ function Content(props: { qam?: boolean } = {}) {
             }}
           >
             <ProfileLink
-              url={ownerProfileUrl}
-              name={ownerName || "Steam"}
+              url={owner.profileUrl}
+              name={owner.name || "Steam"}
               openProfileText={t.openProfile}
               style={{
                 display: "inline-flex",
@@ -4430,19 +4306,16 @@ function Content(props: { qam?: boolean } = {}) {
                 flexShrink: 0,
               }}
             >
-              <Avatar src={ownerAvatar} name={ownerName || "?"} size={40} />
+              <Avatar src={owner.avatar} name={owner.name || "?"} size={40} />
             </ProfileLink>
             <div
               className="friend-activity-status-field"
               style={{ flex: 1, minWidth: 0 }}
             >
               <style>
-                {`.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-post-button.DialogButton.Secondary { box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-post-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-post-button.DialogButton.Secondary:disabled, button.friend-activity-post-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-post-button.DialogButton.Secondary:focus, button.friend-activity-post-button.DialogButton.Secondary:focus-visible, button.friend-activity-post-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; } button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }`}
+                {`.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-post-button", "box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important;")} button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }`}
               </style>
-              {(() => {
-                const StatusField: any = TextField;
-                return (
-                  <StatusField
+                                <AnyTextField
                     placeholder={t.postPlaceholder}
                     value={statusText}
                     onChange={(e: any) => setStatusText(e.target.value)}
@@ -4454,8 +4327,6 @@ function Content(props: { qam?: boolean } = {}) {
                       )
                     }
                   />
-                );
-              })()}
             </div>
           </Focusable>
           <Focusable
@@ -4469,10 +4340,7 @@ function Content(props: { qam?: boolean } = {}) {
             }}
           >
             <div style={{ width: "40px", flexShrink: 0 }} />
-            {(() => {
-              const PostButton: any = DialogButtonSecondary;
-              return (
-                <PostButton
+                            <AnyButton
                   className="friend-activity-post-button"
                   onClick={postStatus}
                   disabled={!statusText.trim() || postingStatus}
@@ -4507,17 +4375,8 @@ function Content(props: { qam?: boolean } = {}) {
                   >
                     {t.post}
                   </span>
-                </PostButton>
-              );
-            })()}
-            {(() => {
-              const selectedApp =
-                selectedTag && selectedTag.appid === tagApp
-                  ? selectedTag
-                  : apps.find((app) => app.appid === tagApp);
-              const showLogo = Boolean(selectedApp);
-              return (
-                <IconAction
+                </AnyButton>
+                            <IconAction
                   label={
                     selectedApp
                       ? `${t.selectedTag}: ${selectedApp.name}`
@@ -4541,8 +4400,6 @@ function Content(props: { qam?: boolean } = {}) {
                     <FaTag size={15} />
                   )}
                 </IconAction>
-              );
-            })()}
             <IconAction
               label={t.refresh}
               onClick={() => load("", false)}
@@ -4566,7 +4423,7 @@ function Content(props: { qam?: boolean } = {}) {
       ) : null}
       {items.map((item) => (
         <PanelSectionRow key={item.key}>
-          <Card item={item} t={t} ownerName={ownerName} onAction={onAction} onDeleteStatus={deleteStatus} />
+          <Card item={item} t={t} ownerName={owner.name} onAction={onAction} onDeleteStatus={deleteStatus} />
         </PanelSectionRow>
       ))}
       {next ? (
