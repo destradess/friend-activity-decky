@@ -4,6 +4,14 @@
 
 Friend Activity is a native Decky Loader plugin that shows the Steam Community Friend Activity feed in the Quick Access Menu and in Decky Loader. It renders the feed as native Decky cards instead of opening a web page.
 
+## Screenshot
+
+<p align="center">
+  <img src="assets/screenshot.svg" alt="Friend Activity home panel in the Quick Access Menu" width="360">
+</p>
+
+Account names and avatars in the screenshot are anonymized.
+
 ## Features
 
 - Chronological friend activity, group announcements, screenshots, artwork, reviews, ownership updates, achievements, and daily activity
