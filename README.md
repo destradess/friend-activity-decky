@@ -1,0 +1,52 @@
+# Friend Activity
+
+![Friend Activity preview](assets/preview.svg)
+
+Friend Activity is a native Decky Loader plugin that shows the Steam Community Friend Activity feed in the Quick Access Menu and in Decky Loader. It renders the feed as native Decky cards instead of opening a web page.
+
+## Features
+
+- Chronological friend activity, group announcements, screenshots, artwork, reviews, ownership updates, achievements, and daily activity
+- Rate up and remove Rate up directly
+- Read and send comments, with immediate display after sending
+- Post a status with an optional Steam game tag
+- Delete your own status posts and comments
+- Open games in the Steam Store, profiles in Steam, and caption links in the built in Steam browser
+- View screenshots and artwork in a popup
+- Search Steam games for status tags
+- Indonesian, English, or system language
+- Optional Quick Access Menu tab with adjustable position
+- D-pad navigation and fast analog stick scrolling
+
+## Installation
+
+Install Friend Activity from DeckyHub when listed, or download the plugin ZIP from the GitHub Releases page and install it through Decky Loader Developer settings.
+
+## Security and privacy
+
+Friend Activity uses the Steam Community session already signed in to the Steam client on the device. It does not ask for or store a password, cookie, token, session identifier, or API key.
+
+The Python backend talks only to Steam client debugging on loopback. Community requests are locked to steamcommunity.com. The session identifier is read and used inside the authenticated Steam Community view for actions such as Rate up, comments, status posts, and deletions. It is never returned to the plugin frontend, written to plugin files, or logged.
+
+Feed HTML is parsed into text and Steam hosted images. Raw feed HTML is not rendered. Caption links are limited to HTTP and HTTPS addresses without embedded credentials. Steam catalog search for game tags uses a public Steam endpoint without account credentials.
+
+The backend reads the local Steam virtual joystick only while the Friend Activity home panel is visible, so the analog sticks can scroll the feed quickly. It stops when the panel is hidden.
+
+## Compatibility
+
+Friend Activity was developed and verified on a ROG Xbox Ally X running SteamOS with Decky Loader. It uses standard Decky interfaces, but Steam Deck hardware testing is still welcome through GitHub Issues.
+
+## Development
+
+```bash
+npm ci
+npm run build
+```
+
+The release workflow builds the frontend, packages one Decky plugin ZIP, and publishes it to GitHub Releases.
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE).
+
+Friend Activity is an unofficial community plugin and is not affiliated with Valve or Steam.

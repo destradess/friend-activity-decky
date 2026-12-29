@@ -1,0 +1,4652 @@
+import { addEventListener, callable, definePlugin, removeEventListener, tabsHook } from "@decky/api";
+import {
+  ButtonItem,
+  ConfirmModal,
+  DialogButtonSecondary,
+  DropdownItem,
+  Focusable,
+  ModalRoot,
+  Navigation,
+  PanelSection,
+  PanelSectionRow,
+  showModal,
+  staticClasses,
+  TextField,
+  ToggleField,
+} from "@decky/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { FaArrowLeft, FaChevronDown, FaChevronUp, FaRegComment, FaTag, FaSyncAlt, FaThumbsUp, FaTrashAlt, FaUsers } from "react-icons/fa";
+import { BsGearFill } from "react-icons/bs";
+
+type VoteAction = {
+  kind: string;
+  id?: string;
+  url?: string;
+  clan?: string;
+  voted: boolean;
+};
+
+type FeedComment = {
+  id?: string;
+  author: string;
+  avatar: string;
+  profileUrl?: string;
+  time: string;
+  text: string;
+  deleteComment?: { thread: string; id: string } | null;
+};
+
+type DailySegment = {
+  text: string;
+  strong: boolean;
+  appid?: string;
+  profileUrl?: string;
+};
+
+type GameRef = {
+  appid: string;
+  name: string;
+};
+
+type BodyLink = {
+  text: string;
+  url: string;
+};
+
+type DailyEntry = {
+  author: string;
+  avatar: string;
+  profileUrl?: string;
+  status: string;
+  segments: DailySegment[];
+  achievements: { src: string; title: string }[];
+};
+
+type FeedItem = {
+  key: string;
+  author: string;
+  avatar: string;
+  profileUrl?: string;
+  headline: string;
+  title?: string;
+  artwork?: boolean;
+  screenshot?: boolean;
+  body: string;
+  links?: BodyLink[];
+  images: string[];
+  imageKinds?: string[];
+  imageAppids?: string[];
+  games?: GameRef[];
+  voters: string;
+  voteCount: number | null;
+  vote: VoteAction | null;
+  deleteStatus?: { postid: string; url: string } | null;
+  thread: string | null;
+  commentCount: number;
+  comments: FeedComment[];
+  daily?: DailyEntry[];
+};
+
+type FeedResult = {
+  ok: boolean;
+  message?: string;
+  items?: FeedItem[];
+  next?: string | null;
+  apps?: TagApp[];
+  ownerAvatar?: string;
+  ownerName?: string;
+  ownerProfileUrl?: string;
+};
+
+type ActionResult = {
+  ok: boolean;
+  message?: string;
+  voted?: boolean;
+  upvotes?: number | null;
+  voters?: string | null;
+  item?: FeedItem | null;
+  comment?: FeedComment | null;
+  totalCount?: number | null;
+  verifiedInFeed?: boolean;
+};
+type Lang = "id" | "en";
+type LanguageSetting = "system" | Lang;
+type TagApp = { appid: string; name: string; source?: string; iconUrl?: string };
+type SearchResult = { ok: boolean; message?: string; apps?: TagApp[] };
+type Settings = { language: LanguageSetting; resolvedLanguage: Lang; systemLanguage?: Lang; qamTab: boolean; qamPosition: string };
+const PLUGIN_VERSION = "1.1.98";
+const STR = {
+  id: {
+    daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
+    rate: "Rate up", removeRate: "Hapus rate up",
+    rateFailed: "Rate up gagal",
+    voterOne: "1 orang lainnya menyukai ini",
+    voterOneOwner: "1 orang lainnya menyukai ini, termasuk {owner}",
+    voterMany: "{count} orang lainnya menyukai ini",
+    reviewNone: "Belum ada yang menganggap ulasan ini membantu",
+    reviewOne: "1 orang menganggap ulasan ini membantu",
+    reviewMany: "{count} orang menganggap ulasan ini membantu",
+    comments: "Komentar",
+    hideComments: "Sembunyikan komentar", writeComment: "Tulis komentar",
+    sendComment: "Kirim", loading: "Memuat feed...",
+    loadOlder: "Lainnya", imageFailed: "Gambar tidak bisa dimuat", openImage: "Buka gambar", openStore: "Buka di Steam Store", openLink: "Buka link", openProfile: "Buka profil", loadingOlder: "Memuat aktivitas lama", noActivity: "Belum ada aktivitas teman yang tampil",
+    postPlaceholder: "Post status ke teman...", tagGame: "Tag game", addTag: "Tambahkan tag game", selectedTag: "Tag game terpilih", noTag: "Tanpa tag",
+    post: "Post", refresh: "Muat ulang feed", home: "Beranda", settings: "Pengaturan", back: "Kembali",
+    searchGames: "Cari judul game di Steam", searching: "Mencari di katalog Steam...",
+    noSearchResults: "Game tidak ditemukan",
+    language: "Bahasa", systemLanguage: "Bahasa Sistem", qamTab: "Tab di QAM",
+    qamTabDesc: "Tampilkan tab sendiri di Quick Access Menu Steam",
+    qamPosition: "Urutan tab di QAM", posFirst: "Pertama", posSecond: "Kedua",
+    posThird: "Ketiga", posLast: "Terakhir",
+    moveUp: "Naikkan Friend Activity", moveDown: "Turunkan Friend Activity",
+    toTop: "Ke atas", toBottom: "Ke bawah",
+    tabNotifications: "Notifikasi", tabRemotePlay: "Remote Play",
+    tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
+    tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
+    tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
+    posNote: "Posisi di antara tab plugin QAM, sesudah tab bawaan Steam. Tutup lalu buka lagi QAM supaya urutan baru terlihat.",
+    feedLangNote: "Bahasa label plugin dan feed mengikuti pilihan ini.",
+    sent: "terkirim", failed: "gagal terkirim", status: "Status", comment: "Komentar", statusPendingFeed: "Status belum tampil di Beranda",
+    deleteStatus: "Hapus status", deleteStatusTitle: "Hapus status ini?", deleteStatusBody: "Status akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteStatusFailed: "Status gagal dihapus",
+    deleteComment: "Hapus komentar", deleteCommentTitle: "Hapus komentar ini?", deleteCommentBody: "Komentar akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteCommentFailed: "Komentar gagal dihapus", justNow: "Baru saja",
+  },
+  en: {
+    daily: "Daily activity", readMore: "Read more", close: "Close",
+    rate: "Rate up", removeRate: "Remove rate up",
+    rateFailed: "Rate up failed",
+    voterOne: "1 person rated this up",
+    voterOneOwner: "1 person rated this up, including {owner}",
+    voterMany: "{count} people rated this up",
+    reviewNone: "No one has rated this review as helpful",
+    reviewOne: "1 person found this review helpful",
+    reviewMany: "{count} people found this review helpful",
+    comments: "Comments",
+    hideComments: "Hide comments", writeComment: "Write a comment",
+    sendComment: "Send", loading: "Loading feed...",
+    loadOlder: "More", imageFailed: "Image could not load", openImage: "Open image", openStore: "Open in Steam Store", openLink: "Open link", openProfile: "Open profile", loadingOlder: "Loading older activity", noActivity: "No friend activity to show yet",
+    postPlaceholder: "Post a status to your friends...", tagGame: "Tag with game", addTag: "Add a game tag", selectedTag: "Selected game tag", noTag: "No tag",
+    post: "Post", refresh: "Refresh feed", home: "Home", settings: "Settings", back: "Back",
+    searchGames: "Search Steam game titles", searching: "Searching the Steam catalog...",
+    noSearchResults: "No games found",
+    language: "Language", systemLanguage: "System language", qamTab: "QAM Tab",
+    qamTabDesc: "Show its own tab in the Steam Quick Access Menu",
+    qamPosition: "Tab order in QAM", posFirst: "First", posSecond: "Second",
+    posThird: "Third", posLast: "Last",
+    moveUp: "Move Friend Activity up", moveDown: "Move Friend Activity down",
+    toTop: "To the top", toBottom: "To the bottom",
+    tabNotifications: "Notifications", tabRemotePlay: "Remote Play",
+    tabVoiceChat: "Voice Chat", tabFriends: "Friends",
+    tabQuickSettings: "Quick settings", tabPerformance: "Performance",
+    tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
+    posNote: "Position among QAM plugin tabs, after the built-in Steam tabs. Close and reopen QAM to see the new order.",
+    feedLangNote: "Plugin labels and the feed follow this choice.",
+    sent: "sent", failed: "failed to send", status: "Status", comment: "Comment", statusPendingFeed: "Status is not showing in Home yet",
+    deleteStatus: "Delete status", deleteStatusTitle: "Delete this status?", deleteStatusBody: "The status will be deleted from Steam and cannot be restored.", deleteStatusFailed: "Status could not be deleted",
+    deleteComment: "Delete comment", deleteCommentTitle: "Delete this comment?", deleteCommentBody: "The comment will be deleted from Steam and cannot be restored.", deleteCommentFailed: "Comment could not be deleted", justNow: "Just now",
+  },
+} as const;
+type Strings = typeof STR.id;
+
+const getFeed = callable<[start: string, language: string], FeedResult>("get_feed");
+const setAnalogScrollActive = callable<[token: string, active: boolean], { ok: boolean; active: boolean }>("set_analog_scroll_active");
+const getSettings = callable<[], Settings>("get_settings");
+const searchGames = callable<[term: string, language: string], SearchResult>("search_games");
+const setSettings = callable<[settings: Settings], Settings>("set_settings");
+const QAM_TAB_ID = 20261229;
+function browserLanguage(): Lang {
+  const value = String(
+    (typeof navigator !== "undefined" && navigator.language) || "",
+  ).toLowerCase();
+  return value.startsWith("id") || value.startsWith("in") ? "id" : "en";
+}
+function resolvedLanguage(settings: Settings): Lang {
+  if (settings.resolvedLanguage === "id" || settings.resolvedLanguage === "en") {
+    return settings.resolvedLanguage;
+  }
+  if (settings.language === "id" || settings.language === "en") {
+    return settings.language;
+  }
+  return settings.systemLanguage === "id" || settings.systemLanguage === "en"
+    ? settings.systemLanguage
+    : browserLanguage();
+}
+function normalizeSettings(settings: Settings): Settings {
+  const language: LanguageSetting =
+    settings.language === "id" || settings.language === "en"
+      ? settings.language
+      : "system";
+  const system =
+    settings.systemLanguage === "id" || settings.systemLanguage === "en"
+      ? settings.systemLanguage
+      : browserLanguage();
+  return {
+    ...settings,
+    language,
+    systemLanguage: system,
+    resolvedLanguage: language === "system" ? system : language,
+  };
+}
+let currentSettings: Settings = normalizeSettings({
+  language: "system",
+  resolvedLanguage: browserLanguage(),
+  systemLanguage: browserLanguage(),
+  qamTab: true,
+  qamPosition: "last",
+});
+let currentTagSelection: TagApp | null = null;
+
+function publishTagSelection(app: TagApp | null) {
+  currentTagSelection = app;
+  window.dispatchEvent(
+    new CustomEvent("friend-activity-tag-selection", { detail: app }),
+  );
+}
+
+type QamTabInfo = { key: number; title: string | null };
+type QamColumnState = { tabs: QamTabInfo[]; ownIndex: number };
+let qamColumnState: QamColumnState = { tabs: [], ownIndex: -1 };
+let qamOrderPatches: any[] = [];
+let qamOrderPatchInstalled = false;
+let ownQamEntry: any = null;
+const qamTabArrays = new Set<any[]>();
+const qamPublishPending = new Set<any[]>();
+let qamMountedRefreshVersion = "";
+const qamInnerColumns = new WeakMap<any, any>();
+
+declare const DFL: any;
+
+function isLegacyQamPosition(position: string) {
+  return ["first", "second", "third", "last"].includes(position);
+}
+
+function qamPositionIndex(column: QamTabInfo[], position: string, ownIndex = -1) {
+  if (position === "top") return 0;
+  if (position === "bottom") return column.length;
+  if (position.startsWith("before:")) {
+    const key = Number(position.slice("before:".length));
+    const index = column.findIndex((tab) => tab.key === key);
+    return index >= 0 ? index : column.length;
+  }
+  if (ownIndex >= 0) return Math.min(ownIndex, column.length);
+  return column.length;
+}
+
+function qamPositionAt(column: QamTabInfo[], index: number) {
+  if (index <= 0) return "top";
+  if (index >= column.length) return "bottom";
+  return `before:${column[index].key}`;
+}
+
+function fallbackQamColumn(): QamTabInfo[] {
+  const tabs: QamTabInfo[] = [
+    { key: 5198407, title: "ORIGAMI" },
+    { key: 0, title: null },
+    { key: 3, title: null },
+    { key: 4, title: null },
+    { key: 5, title: null },
+    { key: 7, title: null },
+    { key: 6, title: null },
+    { key: 999, title: "Decky" },
+  ];
+  try {
+    const state = (tabsHook as any).qamState;
+    if (state && Array.isArray(state._tabs)) {
+      state._tabs.forEach((tab: any) => {
+        if (tab.id !== QAM_TAB_ID && !tabs.some((item) => item.key === tab.id)) {
+          tabs.push({ key: tab.id, title: null });
+        }
+      });
+    }
+  } catch (e) {}
+  return tabs;
+}
+
+function publishQamColumn(tabs: any[]) {
+  const ownIndex = tabs.findIndex((tab) => tab && tab.key === QAM_TAB_ID);
+  const column = tabs
+    .filter((tab) => tab && typeof tab.key === "number" && tab.key !== QAM_TAB_ID)
+    .map((tab) => ({
+      key: tab.key,
+      title: typeof tab.title === "string" ? tab.title : null,
+    }));
+  const changed =
+    ownIndex !== qamColumnState.ownIndex ||
+    column.length !== qamColumnState.tabs.length ||
+    column.some((tab, index) => tab.key !== qamColumnState.tabs[index]?.key);
+  if (!changed) return;
+  qamColumnState = { tabs: column, ownIndex };
+  queueMicrotask(() => {
+    window.dispatchEvent(
+      new CustomEvent("friend-activity-qam-column", {
+        detail: qamColumnState,
+      }),
+    );
+  });
+}
+
+function getOwnQamEntry(tabs?: any[]) {
+  const existing = Array.isArray(tabs)
+    ? tabs.find((tab) => tab && tab.key === QAM_TAB_ID)
+    : null;
+  if (existing && existing !== ownQamEntry) {
+    ownQamEntry = existing;
+  }
+  if (!ownQamEntry) {
+    ownQamEntry = { key: QAM_TAB_ID };
+  }
+  ownQamEntry.title = <HeaderTitle variant="qam" />;
+  ownQamEntry.tab = <FaUsers />;
+  ownQamEntry.panel = <Content key={PLUGIN_VERSION} qam />;
+  ownQamEntry.__friendActivityVersion = PLUGIN_VERSION;
+  return ownQamEntry;
+}
+
+function arrangeQamTabs(tabs: any[]) {
+  if (!Array.isArray(tabs)) return;
+  qamTabArrays.add(tabs);
+  const own = getOwnQamEntry(tabs);
+  const kept = tabs.filter(
+    (tab) =>
+      tab &&
+      typeof tab.key === "number" &&
+      (tab.key !== QAM_TAB_ID || (currentSettings.qamTab && tab === own)),
+  );
+  if (kept.length !== tabs.length) {
+    tabs.splice(0, tabs.length, ...kept);
+  }
+  if (currentSettings.qamTab) {
+    if (!tabs.includes(own)) tabs.push(own);
+    const from = tabs.indexOf(own);
+    tabs.splice(from, 1);
+    const column = tabs.map((tab) => ({ key: tab.key, title: null }));
+    let index: number;
+    if (isLegacyQamPosition(currentSettings.qamPosition)) {
+      const deckyIndex = column.findIndex((tab) => tab.key === 999);
+      const base = deckyIndex >= 0 ? deckyIndex : column.length;
+      index =
+        currentSettings.qamPosition === "first"
+          ? base
+          : currentSettings.qamPosition === "second"
+            ? Math.min(base + 1, column.length)
+            : currentSettings.qamPosition === "third"
+              ? Math.min(base + 2, column.length)
+              : column.length;
+    } else {
+      index = qamPositionIndex(column, currentSettings.qamPosition);
+    }
+    tabs.splice(index, 0, own);
+  }
+  if (!qamPublishPending.has(tabs)) {
+    qamPublishPending.add(tabs);
+    queueMicrotask(() => {
+      qamPublishPending.delete(tabs);
+      publishQamColumn(tabs);
+    });
+  }
+}
+
+function qamPropsOf(node: any) {
+  if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+  const props = node.props;
+  return props && typeof props === "object" ? props : undefined;
+}
+
+function qamComponentSource(value: any) {
+  if (!value || typeof value !== "object" || !("type" in value)) return "";
+  return typeof value.type === "function" ? value.type.toString() : "";
+}
+
+function FriendQamColumn(props: any) {
+  const [, setPlacementTick] = useState(0);
+  useEffect(() => {
+    const onPlacement = () => setPlacementTick((value) => value + 1);
+    window.addEventListener("friend-activity-qam-placement", onPlacement);
+    return () =>
+      window.removeEventListener("friend-activity-qam-placement", onPlacement);
+  }, []);
+  const OriginalColumn = props.__friendActivityColumn;
+  const { __friendActivityColumn, ...rest } = props;
+  arrangeQamTabs(rest.tabs);
+  return <OriginalColumn {...rest} />;
+}
+
+function friendInnerColumn(OriginalColumn: any) {
+  let wrapped = qamInnerColumns.get(OriginalColumn);
+  if (!wrapped) {
+    wrapped = function FriendInnerColumn(props: any) {
+      const [, setPlacementTick] = useState(0);
+      useEffect(() => {
+        const onPlacement = () => setPlacementTick((value) => value + 1);
+        window.addEventListener("friend-activity-qam-placement", onPlacement);
+        return () =>
+          window.removeEventListener(
+            "friend-activity-qam-placement",
+            onPlacement,
+          );
+      }, []);
+      arrangeQamTabs(props.tabs);
+      return <OriginalColumn {...props} />;
+    };
+    qamInnerColumns.set(OriginalColumn, wrapped);
+  }
+  return wrapped;
+}
+
+function installQamOrderPatch() {
+  if (qamOrderPatchInstalled) return;
+  try {
+    if (typeof DFL === "undefined") return;
+    const findInSteam = (test: (value: any) => boolean) => {
+      const exported = DFL.findModuleExport?.(test);
+      return exported ?? DFL.findVar?.(test);
+    };
+    const renderers = ["QuickAccessMenuBrowserView", "QuickAccessMenuEmbedded"]
+      .map((name) =>
+        findInSteam((value: any) => qamComponentSource(value).includes(name)),
+      )
+      .filter((renderer: any) => renderer && typeof renderer === "object");
+    const uniqueRenderers = [...new Set(renderers)];
+    if (!uniqueRenderers.length) return;
+    const findMenu = (tree: any) =>
+      DFL.findInReactTree(
+        tree,
+        (node: any) => qamPropsOf(node)?.onFocusNavDeactivated !== undefined,
+      );
+    const wrapColumn = DFL.createReactTreePatcher(
+      [findMenu],
+      (_args: any, tree: any) => {
+        const node = DFL.findInReactTree(
+          tree,
+          (candidate: any) => Array.isArray(qamPropsOf(candidate)?.tabs),
+        );
+        if (
+          node &&
+          typeof node === "object" &&
+          "type" in node &&
+          node.type !== FriendQamColumn &&
+          (typeof node.type === "function" ||
+            (node.type && typeof node.type === "object"))
+        ) {
+          const origamiColumn = node.props?.origamiColumn;
+          if (
+            origamiColumn &&
+            origamiColumn.column &&
+            origamiColumn.column !== FriendQamColumn
+          ) {
+            node.props = {
+              ...node.props,
+              origamiColumn: {
+                ...origamiColumn,
+                column: friendInnerColumn(origamiColumn.column),
+              },
+            };
+          } else {
+            node.props = {
+              ...node.props,
+              __friendActivityColumn: node.type,
+            };
+            node.type = FriendQamColumn;
+          }
+        }
+        return tree;
+      },
+      "Friend Activity tab order",
+    );
+    qamOrderPatches = uniqueRenderers.map((renderer: any) =>
+      DFL.afterPatch(renderer, "type", wrapColumn),
+    );
+    qamOrderPatchInstalled = true;
+    const container = document.getElementById("root");
+    if (container && DFL.getReactRoot && DFL.findInReactTree) {
+      const mounted = DFL.findInReactTree(
+        DFL.getReactRoot(container),
+        (candidate: any) => uniqueRenderers.includes(candidate?.elementType),
+      );
+      if (mounted && mounted.elementType) {
+        mounted.type = mounted.elementType.type;
+        if (mounted.alternate) mounted.alternate.type = mounted.type;
+      }
+    }
+  } catch (e) {
+    qamOrderPatchInstalled = false;
+    qamOrderPatches = [];
+  }
+}
+
+function removeQamOrderPatch() {
+  qamTabArrays.forEach((tabs) => {
+    const kept = tabs.filter((tab) => tab?.key !== QAM_TAB_ID);
+    if (kept.length !== tabs.length) tabs.splice(0, tabs.length, ...kept);
+  });
+  qamTabArrays.clear();
+  qamOrderPatches.forEach((patch) => {
+    try {
+      patch?.unpatch?.();
+    } catch (e) {}
+  });
+  qamOrderPatches = [];
+  qamOrderPatchInstalled = false;
+}
+
+function refreshMountedQamEntries() {
+  try {
+    if (typeof DFL === "undefined" || !DFL.getReactRoot) return;
+    const container = document.getElementById("root");
+    if (!container) return;
+    const arrays = new Set<any[]>();
+    let replacedWrapper = false;
+    const seen = new Set<any>();
+    const stack = [DFL.getReactRoot(container)];
+    while (stack.length) {
+      const node = stack.pop();
+      if (!node || typeof node !== "object" || seen.has(node)) continue;
+      seen.add(node);
+      if (node.child) stack.push(node.child);
+      if (node.sibling) stack.push(node.sibling);
+      const props = node.memoizedProps || node.props;
+      if (props?.tab?.key === QAM_TAB_ID) {
+        getOwnQamEntry([props.tab]);
+        arrays.add([props.tab]);
+      }
+      const tabs = props?.tabs;
+      if (Array.isArray(tabs)) {
+        const keys = new Set(
+          tabs.map((tab: any) => tab?.key).filter((key: any) => typeof key === "number"),
+        );
+        if (
+          keys.has(QAM_TAB_ID) ||
+          (keys.has(999) && keys.has(0) && keys.has(3) && keys.has(4))
+        ) {
+          arrays.add(tabs);
+        }
+      }
+      const typeName =
+        typeof node.type === "function" ? node.type.name : node.type?.name;
+      if (
+        typeName === "Content" &&
+        node.type !== Content &&
+        props?.qam === true &&
+        node.key !== `stale-${PLUGIN_VERSION}`
+      ) {
+        node.key = `stale-${PLUGIN_VERSION}`;
+        if (node.alternate) {
+          node.alternate.key = `stale-${PLUGIN_VERSION}`;
+        }
+        replacedWrapper = true;
+      }
+      if (typeName === "FriendInnerColumn" && node.child?.type) {
+        let original = node.child;
+        while (
+          original?.child?.type &&
+          (typeof original.type === "function"
+            ? original.type.name
+            : original.type?.name) === "FriendInnerColumn"
+        ) {
+          original = original.child;
+        }
+        const nextType = friendInnerColumn(original.type);
+        if (node.type !== nextType) {
+          node.type = nextType;
+          node.elementType = nextType;
+          if (node.alternate) {
+            node.alternate.type = nextType;
+            node.alternate.elementType = nextType;
+          }
+          replacedWrapper = true;
+        }
+      } else if (
+        typeName === "FriendQamColumn" &&
+        node.type !== FriendQamColumn
+      ) {
+        node.type = FriendQamColumn;
+        node.elementType = FriendQamColumn;
+        if (node.alternate) {
+          node.alternate.type = FriendQamColumn;
+          node.alternate.elementType = FriendQamColumn;
+        }
+        replacedWrapper = true;
+      }
+    }
+    arrays.forEach((tabs) => arrangeQamTabs(tabs));
+    if (arrays.size || replacedWrapper) {
+      qamMountedRefreshVersion = PLUGIN_VERSION;
+    }
+  } catch (e) {}
+}
+
+function applyQamTab(settings: Settings) {
+  currentSettings = normalizeSettings(settings);
+  installQamOrderPatch();
+  try {
+    (tabsHook as any).removeById(QAM_TAB_ID);
+  } catch (e) {}
+  refreshMountedQamEntries();
+  qamTabArrays.forEach((tabs) => arrangeQamTabs(tabs));
+  window.dispatchEvent(new CustomEvent("friend-activity-qam-placement"));
+}
+
+function findNavigationNode(target: HTMLElement) {
+  try {
+    const fiberKey = Object.keys(target).find((key) =>
+      key.startsWith("__reactFiber"),
+    );
+    let fiber: any = fiberKey ? (target as any)[fiberKey] : null;
+    for (let i = 0; fiber && i < 10; i++, fiber = fiber.return) {
+      if (fiber.memoizedProps?.node?.m_element === target) {
+        return fiber.memoizedProps.node;
+      }
+    }
+  } catch (e) {}
+  try {
+    const trees =
+      typeof DFL !== "undefined"
+        ? DFL.getGamepadNavigationTrees?.() || []
+        : [];
+    let bestNode: any = null;
+    let bestDepth = -1;
+    const visit = (node: any, depth: number, seen: Set<any>) => {
+      if (!node || seen.has(node) || depth > 80) return;
+      seen.add(node);
+      if (node.m_element === target && depth > bestDepth) {
+        bestNode = node;
+        bestDepth = depth;
+      }
+      const children = node.m_rgChildren || [];
+      children.forEach((child: any) => visit(child, depth + 1, seen));
+    };
+    trees.forEach((tree: any) => visit(tree?.m_Root, 0, new Set()));
+    return bestNode;
+  } catch (e) {
+    return null;
+  }
+}
+
+function focusElement(
+  target: HTMLElement,
+  button: number,
+  sourceNode?: any,
+) {
+  try {
+    const ownerDocument =
+      sourceNode?.m_element?.ownerDocument || target.ownerDocument || document;
+    const node = findNavigationNode(target);
+    if (node?.BTakeFocus) {
+      node.BTakeFocus(0, button);
+      return true;
+    }
+    target.focus({ preventScroll: true });
+    return ownerDocument.activeElement === target;
+  } catch (e) {
+    return false;
+  }
+}
+
+function focusFriendElement(selector: string, button: number, sourceNode?: any) {
+  try {
+    const ownerDocument =
+      sourceNode?.m_element?.ownerDocument || document;
+    const elements = Array.from(
+      ownerDocument.querySelectorAll(selector),
+    ) as HTMLElement[];
+    const target = elements.find((element) => {
+      const rect = element.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
+    return target ? focusElement(target, button, sourceNode) : false;
+  } catch (e) {
+    return false;
+  }
+}
+
+
+type AnalogScrollState = {
+  leftX: number;
+  leftY: number;
+  rightX: number;
+  rightY: number;
+  updated: number;
+  testUntil: number;
+};
+const analogScrollState: AnalogScrollState = {
+  leftX: 0,
+  leftY: 0,
+  rightX: 0,
+  rightY: 0,
+  updated: 0,
+  testUntil: 0,
+};
+const analogHomeVisibility = new Map<string, boolean>();
+const analogDpadActive = new Set<number>();
+const analogStickDirectionActive = new Set<number>();
+let analogInputPatchCleanup: (() => void) | null = null;
+
+function analogHomeVisible() {
+  return Array.from(analogHomeVisibility.values()).some(Boolean);
+}
+
+function updateAnalogScrollState(payload: any, holdMs = 0) {
+  const number = (value: any) =>
+    Number.isFinite(Number(value)) ? Math.max(-1, Math.min(1, Number(value))) : 0;
+  analogScrollState.leftX = number(payload?.leftX);
+  analogScrollState.leftY = number(payload?.leftY);
+  analogScrollState.rightX = number(payload?.rightX);
+  analogScrollState.rightY = number(payload?.rightY);
+  analogScrollState.updated = performance.now();
+  analogScrollState.testUntil =
+    holdMs > 0 ? analogScrollState.updated + holdMs : 0;
+  (window as any).__friendActivityAnalogState = { ...analogScrollState };
+}
+
+function analogStateFresh() {
+  const now = performance.now();
+  return now - analogScrollState.updated < 300 || now < analogScrollState.testUntil;
+}
+
+function shouldSuppressAnalogDirection(button: number) {
+  if (!analogHomeVisible() || !analogStateFresh()) return false;
+  const vertical =
+    Math.max(Math.abs(analogScrollState.leftY), Math.abs(analogScrollState.rightY)) > 0.32 ||
+    analogStickDirectionActive.has(20) ||
+    analogStickDirectionActive.has(21);
+  const horizontal =
+    Math.abs(analogScrollState.leftX) > 0.32 ||
+    analogStickDirectionActive.has(22) ||
+    analogStickDirectionActive.has(23);
+  if ((button === 9 || button === 10) && vertical) {
+    return !analogDpadActive.has(4) && !analogDpadActive.has(6);
+  }
+  if ((button === 11 || button === 12) && horizontal) {
+    return !analogDpadActive.has(5) && !analogDpadActive.has(7);
+  }
+  return false;
+}
+
+function installAnalogInputPatch() {
+  if (analogInputPatchCleanup) return;
+  const cleanups: (() => void)[] = [];
+  try {
+    const registration = SteamClient?.Input?.RegisterForControllerInputMessages?.(
+      (_controller: number, button: number, pressed: boolean) => {
+        if (button >= 4 && button <= 7) {
+          if (pressed) analogDpadActive.add(button);
+          else analogDpadActive.delete(button);
+        }
+        if (button >= 20 && button <= 23) {
+          if (pressed) analogStickDirectionActive.add(button);
+          else analogStickDirectionActive.delete(button);
+        }
+      },
+    );
+    if (registration?.Unregister) {
+      cleanups.push(() => registration.Unregister());
+    }
+  } catch (e) {}
+  try {
+    const controller =
+      typeof DFL !== "undefined" ? DFL.getFocusNavController?.() : null;
+    const sources = controller?.m_rgGamepadInputSources || [];
+    sources.forEach((source: any) => {
+      if (!source || source.__friendActivityAnalogPatch === PLUGIN_VERSION) return;
+      const originalDown = source.OnButtonDown;
+      const originalUp = source.OnButtonUp;
+      const originalDispatch = source.DispatchButtonDown;
+      if (
+        typeof originalDown !== "function" ||
+        typeof originalUp !== "function" ||
+        typeof originalDispatch !== "function"
+      ) {
+        return;
+      }
+      const swallowed = new Set<number>();
+      const down = function (this: any, button: number, ...args: any[]) {
+        if (shouldSuppressAnalogDirection(button)) {
+          swallowed.add(button);
+          return;
+        }
+        swallowed.delete(button);
+        return originalDown.call(this, button, ...args);
+      };
+      const up = function (this: any, button: number, ...args: any[]) {
+        if (swallowed.has(button)) {
+          swallowed.delete(button);
+          return;
+        }
+        return originalUp.call(this, button, ...args);
+      };
+      const dispatch = function (
+        this: any,
+        button: number,
+        repeat: boolean,
+        ...args: any[]
+      ) {
+        if (repeat && shouldSuppressAnalogDirection(button)) return;
+        return originalDispatch.call(this, button, repeat, ...args);
+      };
+      source.OnButtonDown = down;
+      source.OnButtonUp = up;
+      source.DispatchButtonDown = dispatch;
+      source.__friendActivityAnalogPatch = PLUGIN_VERSION;
+      cleanups.push(() => {
+        if (source.OnButtonDown === down) source.OnButtonDown = originalDown;
+        if (source.OnButtonUp === up) source.OnButtonUp = originalUp;
+        if (source.DispatchButtonDown === dispatch) {
+          source.DispatchButtonDown = originalDispatch;
+        }
+        if (source.__friendActivityAnalogPatch === PLUGIN_VERSION) {
+          delete source.__friendActivityAnalogPatch;
+        }
+      });
+    });
+  } catch (e) {}
+  analogInputPatchCleanup = () => {
+    cleanups.splice(0).forEach((cleanup) => {
+      try {
+        cleanup();
+      } catch (e) {}
+    });
+    analogInputPatchCleanup = null;
+  };
+}
+
+function removeAnalogInputPatch() {
+  analogInputPatchCleanup?.();
+  analogDpadActive.clear();
+  analogStickDirectionActive.clear();
+  updateAnalogScrollState({ leftX: 0, leftY: 0, rightX: 0, rightY: 0 });
+}
+
+function findDeckyBackButton(ownerDocument?: Document) {
+  const documents: Document[] = [];
+  const addDocument = (doc?: Document | null) => {
+    if (doc && !documents.includes(doc)) documents.push(doc);
+  };
+  addDocument(ownerDocument);
+  addDocument(document);
+  try {
+    const trees =
+      typeof DFL !== "undefined"
+        ? DFL.getGamepadNavigationTrees?.() || []
+        : [];
+    trees.forEach((tree: any) =>
+      addDocument(tree?.m_Root?.m_element?.ownerDocument),
+    );
+  } catch (e) {}
+  for (const doc of documents) {
+    const headers = Array.from(
+      doc.querySelectorAll(".friend-activity-header-decky"),
+    ) as HTMLElement[];
+    for (const header of headers) {
+      const back = header.parentElement?.querySelector(
+        ":scope > button",
+      ) as HTMLElement | null;
+      if (back) return back;
+    }
+  }
+  return null;
+}
+
+function focusDeckyBackButton(sourceNode?: any) {
+  try {
+    const ownerDocument =
+      sourceNode?.m_element?.ownerDocument || document;
+    const back = findDeckyBackButton(ownerDocument);
+    return back ? focusElement(back, 9, sourceNode) : false;
+  } catch (e) {
+    return false;
+  }
+}
+
+const doAction = callable<[action: any], ActionResult>("do_action");
+
+declare const SteamClient: any;
+
+let hiddenView: any = null;
+
+function ensureHiddenView() {
+  if (hiddenView) return;
+  try {
+    hiddenView = SteamClient.BrowserView.Create({
+      parentPopupBrowserID: SteamClient.Browser.GetBrowserID(),
+      strUserAgentIdentifier: "Valve Steam Client",
+      strInitialURL: "https://steamcommunity.com/my/home/",
+      strName: "FriendActivityDecky",
+      bOnlyAllowTrustedPopups: true,
+      bPreventCloseFromJavascript: false,
+    });
+    if (hiddenView && hiddenView.SetVisible) hiddenView.SetVisible(false);
+  } catch (e) {
+    hiddenView = null;
+  }
+}
+
+function destroyHiddenView() {
+  if (!hiddenView) return;
+  try {
+    hiddenView.SetVisible(false);
+    SteamClient.BrowserView.Destroy(hiddenView);
+  } catch (e) {
+    // abaikan, view akan dibersihkan Steam
+  }
+  hiddenView = null;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function Avatar(props: { src: string; name: string; size: number }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [props.src]);
+  const initial = (props.name || "?").trim().charAt(0).toUpperCase() || "?";
+  if (!props.src || failed) {
+    return (
+      <div
+        style={{
+          width: `${props.size}px`,
+          height: `${props.size}px`,
+          borderRadius: "4px",
+          background: "rgba(255,255,255,0.14)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontWeight: 700,
+          fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
+          flexShrink: 0,
+        }}
+      >
+        {initial}
+      </div>
+    );
+  }
+  return (
+    <img
+      src={props.src}
+      alt=""
+      onError={() => setFailed(true)}
+      style={{
+        width: `${props.size}px`,
+        height: `${props.size}px`,
+        borderRadius: "4px",
+        objectFit: "cover",
+        display: "block",
+        flexShrink: 0,
+        background: "rgba(255,255,255,0.08)",
+      }}
+    />
+  );
+}
+
+function activityText(item: FeedItem) {
+  let text = (item.headline || "").trim();
+  const author = (item.author || "").trim();
+  if (author && text.toLowerCase().startsWith(author.toLowerCase())) {
+    text = text.slice(author.length).replace(/^[\s:.-]+/, "").trim();
+  }
+  return text;
+}
+
+function paragraphs(text: string) {
+  return (text || "")
+    .split(/\n{2,}/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+}
+
+function fillTemplate(template: string, values: Record<string, string>) {
+  return Object.entries(values).reduce(
+    (text, [key, value]) => text.replace(`{${key}}`, value),
+    template,
+  );
+}
+
+function isGenericVotersText(text: string) {
+  return /^(?:[0-9][0-9.,]*\s+(?:orang\s+lainnya|orang)\s+menyukai\s+ini|[0-9][0-9.,]*\s+orang\s+memberi\s+rate\s+up|[0-9][0-9.,]*\s+(?:other\s+people|people|others)\s+(?:rated\s+this\s+up|like\s+this)|[0-9][0-9.,]*\s+(?:suka|like|likes))\.?$/i.test(
+    (text || "").trim(),
+  );
+}
+
+function initialVotersText(item: FeedItem, t: Strings) {
+  if (item.voters) return item.voters;
+  if (
+    item.vote?.kind === "announcement" &&
+    item.voteCount !== null &&
+    item.voteCount > 0
+  ) {
+    // Teks ini berada di bawah tombol Tutup dan memang harus tampil.
+    // Ekor angka Suka di caption sudah dibersihkan parser backend.
+    return item.voteCount === 1
+      ? t.voterOne
+      : fillTemplate(t.voterMany, { count: String(item.voteCount) });
+  }
+  return "";
+}
+
+function updatedVotersText(
+  item: FeedItem,
+  currentText: string,
+  desired: boolean,
+  nextCount: number | null,
+  ownerName: string,
+  t: Strings,
+) {
+  if (item.vote?.kind === "review" && nextCount !== null) {
+    if (nextCount <= 0) return t.reviewNone;
+    if (nextCount === 1) return t.reviewOne;
+    return fillTemplate(t.reviewMany, { count: String(nextCount) });
+  }
+  if (nextCount !== null && nextCount <= 0) return "";
+  if (
+    item.vote?.kind === "announcement" &&
+    (!currentText || isGenericVotersText(currentText)) &&
+    nextCount !== null &&
+    nextCount > 0
+  ) {
+    return nextCount === 1
+      ? t.voterOne
+      : fillTemplate(t.voterMany, { count: String(nextCount) });
+  }
+  if (!currentText) {
+    if (!desired) return "";
+    if (ownerName) {
+      return fillTemplate(t.voterOneOwner, { owner: ownerName });
+    }
+    return t.voterOne;
+  }
+
+  let text = currentText;
+  if (nextCount !== null) {
+    if (/^\s*[0-9][0-9.,]*/.test(text)) {
+      text = text.replace(/^\s*[0-9][0-9.,]*/, String(nextCount));
+    } else if (item.vote?.kind === "announcement") {
+      text =
+        nextCount === 1
+          ? t.voterOne
+          : fillTemplate(t.voterMany, { count: String(nextCount) });
+    }
+  }
+
+  const owner = ownerName.trim();
+  if (!owner) return text;
+  if (desired) {
+    if (text.includes(owner)) return text;
+    if (text.includes("termasuk ")) {
+      return text.replace("termasuk ", `termasuk ${owner}, `);
+    }
+    if (text.includes("including ")) {
+      return text.replace("including ", `including ${owner}, `);
+    }
+    return text;
+  }
+
+  const escaped = owner.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  text = text
+    .replace(new RegExp(`termasuk ${escaped},\\s*`), "termasuk ")
+    .replace(new RegExp(`including ${escaped},\\s*`), "including ")
+    .replace(new RegExp(`,\\s*dan ${escaped}(?=\\s|$)`), "")
+    .replace(new RegExp(`\\s+dan ${escaped}(?=\\s|$)`), "")
+    .replace(new RegExp(`,\\s*and ${escaped}(?=\\s|$)`), "")
+    .replace(new RegExp(`\\s+and ${escaped}(?=\\s|$)`), "")
+    .replace(new RegExp(`,\\s*${escaped}(?=,|\\s|$)`), "")
+    .replace(/\s*,\s*termasuk\s*$/, "")
+    .replace(/\s*,\s*including\s*$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text;
+}
+
+function SquareGameLogo(props: {
+  appid?: string;
+  iconUrl?: string;
+  name?: string;
+  size: number;
+  radius?: number;
+}) {
+  const [stage, setStage] = useState(0);
+  useEffect(() => setStage(0), [props.appid, props.iconUrl]);
+  const capsule = props.appid
+    ? `https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${props.appid}/capsule_231x87.jpg`
+    : "";
+  const src = stage === 0 && props.iconUrl ? props.iconUrl : capsule;
+  const showImage = Boolean(props.appid && src && stage < 2);
+  return (
+    <span
+      style={{
+        width: `${props.size}px`,
+        height: `${props.size}px`,
+        flexShrink: 0,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+        borderRadius: `${props.radius ?? 6}px`,
+        background: showImage ? "transparent" : "rgba(255,255,255,0.09)",
+      }}
+    >
+      {showImage ? (
+        <img
+          src={src}
+          alt={props.name || ""}
+          draggable={false}
+          onError={() => setStage((value) => value + (props.iconUrl && value === 0 ? 1 : 2))}
+          style={{
+            width: `${props.size}px`,
+            height: `${props.size}px`,
+            display: "block",
+            objectFit: "cover",
+            objectPosition: "center",
+            borderRadius: `${props.radius ?? 6}px`,
+          }}
+        />
+      ) : (
+        <FaTag size={Math.max(14, Math.round(props.size * 0.44))} />
+      )}
+    </span>
+  );
+}
+
+function TagMenuLabel(props: { app?: TagApp; name: string }) {
+  return (
+    <span
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: "10px",
+        minWidth: 0,
+        width: "100%",
+      }}
+    >
+      <SquareGameLogo
+        appid={props.app?.appid}
+        iconUrl={props.app?.iconUrl}
+        name={props.name}
+        size={32}
+        radius={16}
+      />
+      <span
+        style={{
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+        }}
+      >
+        {props.name}
+      </span>
+    </span>
+  );
+}
+
+function TagSearchModal(props: {
+  apps: TagApp[];
+  selectedAppid: string;
+  language: Lang;
+  t: Strings;
+  onSelect: (app: TagApp | null) => void;
+  onClose: () => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [catalog, setCatalog] = useState<TagApp[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [searchFailed, setSearchFailed] = useState(false);
+  const requestRef = useRef(0);
+
+  useEffect(() => {
+    const term = query.trim();
+    const request = ++requestRef.current;
+    if (term.length < 2) {
+      setCatalog([]);
+      setSearching(false);
+      setSearchFailed(false);
+      return;
+    }
+    setSearching(true);
+    const timer = setTimeout(async () => {
+      try {
+        const result = await searchGames(term, props.language);
+        if (request !== requestRef.current) return;
+        setCatalog(result.apps || []);
+        setSearchFailed(!result.ok);
+      } catch (e) {
+        if (request !== requestRef.current) return;
+        setCatalog([]);
+        setSearchFailed(true);
+      } finally {
+        if (request === requestRef.current) setSearching(false);
+      }
+    }, 450);
+    return () => clearTimeout(timer);
+  }, [query, props.language]);
+
+  const term = query.trim().toLowerCase();
+  const local = term
+    ? props.apps.filter((app) => app.name.toLowerCase().includes(term))
+    : props.apps;
+  const seen = new Set(local.map((app) => app.appid));
+  const results = [
+    ...local,
+    ...catalog.filter((app) => !seen.has(app.appid)),
+  ].slice(0, 30);
+  const RowButton: any = DialogButtonSecondary;
+  const choose = (app: TagApp | null) => {
+    props.onSelect(app);
+    props.onClose();
+  };
+  const rowStyle = (selected: boolean) => ({
+    width: "100%",
+    minHeight: "48px",
+    height: "48px",
+    padding: "7px 12px",
+    margin: "0 0 6px",
+    textAlign: "left" as const,
+    justifyContent: "flex-start",
+    background: selected
+      ? "rgba(88, 166, 255, 0.32)"
+      : "rgba(255,255,255,0.08)",
+  });
+
+  return (
+    <ModalRoot
+      onCancel={() => props.onClose()}
+      bAllowFullSize
+      modalClassName="friend-activity-tag-popup"
+    >
+      <style>
+        {`.friend-activity-tag-popup .DialogContent { width: min(360px, calc(100vw - 32px)) !important; max-width: calc(100vw - 32px) !important; min-width: 0 !important; padding: 20px 16px !important; box-sizing: border-box !important; } .friend-activity-tag-popup .DialogContent_InnerWidth, .friend-activity-tag-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`}
+      </style>
+      <Focusable
+        flow-children="column"
+        noFocusRing
+        onCancel={() => props.onClose()}
+        style={{
+          width: "100%",
+          maxWidth: "100%",
+          boxSizing: "border-box",
+        }}
+      >
+        <div
+          style={{
+            fontSize: "19px",
+            fontWeight: 800,
+            lineHeight: "28px",
+            marginBottom: "10px",
+          }}
+        >
+          {props.t.tagGame}
+        </div>
+        <TextField
+          aria-label={props.t.searchGames}
+          placeholder={props.t.searchGames}
+          value={query}
+          onChange={(e: any) => setQuery(e.target.value)}
+        />
+        <Focusable
+          flow-children="column"
+          noFocusRing
+          style={{
+            maxHeight: "46vh",
+            overflowY: "auto",
+            paddingRight: "4px",
+            marginTop: "10px",
+          }}
+        >
+          <RowButton
+            onClick={() => choose(null)}
+            onActivate={() => choose(null)}
+            style={rowStyle(props.selectedAppid === "0")}
+          >
+            <TagMenuLabel name={props.t.noTag} />
+          </RowButton>
+          {results.map((app) => (
+            <RowButton
+              key={app.appid}
+              onClick={() => choose(app)}
+              onActivate={() => choose(app)}
+              style={rowStyle(props.selectedAppid === app.appid)}
+            >
+              <TagMenuLabel app={app} name={app.name} />
+            </RowButton>
+          ))}
+          {searching ? (
+            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
+              {props.t.searching}
+            </div>
+          ) : null}
+          {!searching && term && !results.length ? (
+            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
+              {props.t.noSearchResults}
+            </div>
+          ) : null}
+          {searchFailed ? (
+            <div style={{ fontSize: "12px", opacity: 0.8, padding: "8px 2px" }}>
+              {props.t.noSearchResults}
+            </div>
+          ) : null}
+        </Focusable>
+        <ButtonItem layout="below" onClick={() => props.onClose()}>
+          {props.t.back}
+        </ButtonItem>
+      </Focusable>
+    </ModalRoot>
+  );
+}
+
+function IconAction(props: {
+  label: string;
+  onClick: (event?: any) => void;
+  disabled?: boolean;
+  active?: boolean;
+  compact?: boolean;
+  image?: boolean;
+  rate?: boolean;
+  className?: string;
+  children: any;
+}) {
+  const [focused, setFocused] = useState(false);
+  const lastActivate = useRef(0);
+  const activate = (event?: any) => {
+    if (props.disabled) return;
+    const now = Date.now();
+    if (now - lastActivate.current < 350) return;
+    lastActivate.current = now;
+    props.onClick(event);
+  };
+  const ActionButton: any = DialogButtonSecondary;
+  return (
+    <ActionButton
+      className={props.className}
+      aria-label={props.label}
+      title={props.label}
+      aria-pressed={Boolean(props.active)}
+      disabled={Boolean(props.disabled)}
+      onActivate={activate}
+      onClick={activate}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        boxShadow: focused
+          ? "0 0 0 2px #ffffff"
+          : props.rate && props.active
+            ? "inset 0 0 0 1px rgba(255,255,255,0.55), 0 0 10px rgba(26,159,255,0.45)"
+            : "none",
+        minWidth: "36px",
+        width: props.compact ? "36px" : "fit-content",
+        maxWidth: props.compact ? "36px" : "fit-content",
+        height: "36px",
+        minHeight: "36px",
+        padding: props.compact ? "0" : "0 10px",
+        margin: "0",
+        flexGrow: 0,
+        flexShrink: 0,
+        flexBasis: "auto",
+        borderRadius: "18px",
+        overflow: props.image ? "hidden" : undefined,
+        background: props.rate && props.active
+          ? "#1a9fff"
+          : props.active
+            ? "rgba(88, 166, 255, 0.32)"
+            : "rgba(255,255,255,0.09)",
+        backgroundColor: props.rate && props.active ? "#1a9fff" : undefined,
+        color: props.rate && props.active ? "#ffffff" : props.active ? "#9ecbff" : "inherit",
+        fontSize: "13px",
+        fontWeight: 700,
+        opacity: props.disabled ? 0.55 : 1,
+      }}
+    >
+      <span
+        style={{
+          pointerEvents: "none",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          gap: "5px",
+        }}
+      >
+        {props.children}
+      </span>
+    </ActionButton>
+  );
+}
+
+function HeaderTitle(props: { variant?: "decky" | "qam" }) {
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [language, setLanguage] = useState<Lang>(resolvedLanguage(currentSettings));
+  useEffect(() => {
+    const onOpen = (event: any) => {
+      const detail = event.detail || {};
+      const variant = props.variant === "qam" ? "qam" : "decky";
+      if (detail.variant && detail.variant !== variant) return;
+      setSettingsOpen(Boolean(detail.open ?? detail));
+    };
+    const onSettings = (event: any) => {
+      const saved = event.detail as Settings;
+      if (saved) setLanguage(resolvedLanguage(normalizeSettings(saved)));
+    };
+    window.addEventListener("friend-activity-settings-open", onOpen);
+    window.addEventListener("friend-activity-settings", onSettings);
+    return () => {
+      window.removeEventListener("friend-activity-settings-open", onOpen);
+      window.removeEventListener("friend-activity-settings", onSettings);
+    };
+  }, [props.variant]);
+  useEffect(() => {
+    if (props.variant === "qam") return;
+    let patchedNode: any = null;
+    let patchedElement: HTMLElement | null = null;
+    let originalOnMoveDown: any = undefined;
+    const handler = (_event: any, node: any) =>
+      focusFriendElement(
+        ".friend-activity-settings-gear",
+        10,
+        node || patchedNode,
+      );
+    const buttonListener = (event: any) => {
+      if (event.detail?.button !== 10) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      handler(event, patchedNode);
+    };
+    const install = () => {
+      const back = findDeckyBackButton(document);
+      const node = back ? findNavigationNode(back) : null;
+      if (!back || !node?.m_Properties) return;
+      if (patchedElement && patchedElement !== back) {
+        patchedElement.removeEventListener(
+          "vgp_onbuttondown",
+          buttonListener,
+          true,
+        );
+        patchedElement = null;
+      }
+      if (patchedNode && patchedNode !== node) {
+        if (patchedNode.m_Properties?.onMoveDown === handler) {
+          patchedNode.m_Properties.onMoveDown = originalOnMoveDown;
+        }
+        patchedNode = null;
+      }
+      if (!patchedNode) {
+        patchedNode = node;
+        originalOnMoveDown = node.m_Properties.onMoveDown;
+      }
+      if (node.m_Properties.onMoveDown !== handler) {
+        node.m_Properties.onMoveDown = handler;
+      }
+      if (patchedElement !== back) {
+        patchedElement = back;
+        back.addEventListener("vgp_onbuttondown", buttonListener, true);
+      }
+    };
+    install();
+    const timer = window.setInterval(install, 500);
+    return () => {
+      window.clearInterval(timer);
+      patchedElement?.removeEventListener(
+        "vgp_onbuttondown",
+        buttonListener,
+        true,
+      );
+      if (patchedNode?.m_Properties?.onMoveDown === handler) {
+        patchedNode.m_Properties.onMoveDown = originalOnMoveDown;
+      }
+    };
+  }, [props.variant, settingsOpen]);
+  const HeaderFocusable: any = Focusable;
+  const canTakeFocusWhenVisible = (node: any) => {
+    const element = node?.m_element;
+    return Boolean(element && element.getBoundingClientRect().width > 0);
+  };
+  const strings = STR[language] || STR.id;
+  const isQam = props.variant === "qam";
+  const compactDeckyBack = settingsOpen && !isQam;
+  const GearButton: any = DialogButtonSecondary;
+  const headerButton = (
+    <GearButton
+      className="friend-activity-settings-gear"
+      fnCanTakeFocus={canTakeFocusWhenVisible}
+      {...(!isQam
+        ? {
+            onMoveUp: (_event: any, node: any) =>
+              focusDeckyBackButton(node),
+          }
+        : {})}
+      onMoveDown={(_event: any, node: any) => {
+        return focusFriendElement(
+          settingsOpen
+            ? ".friend-activity-language-row button.DialogButton"
+            : ".friend-activity-status-field input",
+          10,
+          node,
+        );
+      }}
+      aria-label={settingsOpen ? strings.back : strings.settings}
+      title={settingsOpen ? strings.back : strings.settings}
+      aria-pressed={settingsOpen}
+      onClick={() =>
+        window.dispatchEvent(
+          new CustomEvent("friend-activity-toggle-settings"),
+        )
+      }
+      style={{
+        width: compactDeckyBack ? "32px" : "40px",
+        minWidth: compactDeckyBack ? "32px" : "40px",
+        height: compactDeckyBack ? "24px" : "28px",
+        minHeight: compactDeckyBack ? "24px" : "28px",
+        padding: compactDeckyBack ? "7px 9px" : "10px 12px",
+        margin: "0",
+        flexShrink: 0,
+      }}
+    >
+      {settingsOpen ? (
+        <FaArrowLeft
+          size={compactDeckyBack ? 13 : 16}
+          style={{
+            marginTop: compactDeckyBack ? "-3px" : "-4px",
+            display: "block",
+          }}
+        />
+      ) : (
+        <BsGearFill
+          size={16}
+          style={{ marginTop: "-4px", display: "block" }}
+        />
+      )}
+    </GearButton>
+  );
+  const subheaderTextStyle = isQam
+    ? {
+        fontSize: "13px",
+        lineHeight: "18px",
+        fontWeight: 650,
+        color: "rgba(255,255,255,0.92)",
+      }
+    : {
+        flex: "1 1 auto",
+        minWidth: 0,
+        textAlign: "left" as const,
+        fontSize: "13px",
+        lineHeight: "18px",
+        fontWeight: 650,
+        color: "rgba(255,255,255,0.92)",
+      };
+  return (
+    <HeaderFocusable
+      className={`friend-activity-header friend-activity-header-${props.variant || "decky"}`}
+      flow-children="column"
+      noFocusRing
+      fnCanTakeFocus={canTakeFocusWhenVisible}
+      style={
+        isQam
+          ? {
+              display: "flex",
+              flexDirection: "column",
+              width: "100%",
+            }
+          : {
+              display: "flex",
+              flexDirection: "column",
+              flex: "1 1 auto",
+              alignSelf: "stretch",
+              boxSizing: "border-box",
+              width: "100%",
+              minWidth: 0,
+              gap: "6px",
+            }
+      }
+    >
+      {isQam ? (
+        <div className={staticClasses.Title}>Friend Activity</div>
+      ) : (
+        <>
+          <style>
+            {`div:has(> .friend-activity-header-decky) > button { transform: translateY(-18px); }`}
+          </style>
+          <div
+            className={staticClasses.Title}
+            style={{
+              display: "block",
+              boxSizing: "border-box",
+              width: "100%",
+              minWidth: 0,
+              margin: 0,
+              padding: "6px 0 0",
+              textAlign: "left",
+            }}
+          >
+            Friend Activity
+          </div>
+        </>
+      )}
+      <HeaderFocusable
+        flow-children="row"
+        noFocusRing
+        fnCanTakeFocus={canTakeFocusWhenVisible}
+        style={
+          isQam
+            ? {
+                display: "flex",
+                alignItems: "center",
+                justifyContent: settingsOpen
+                  ? "flex-start"
+                  : "space-between",
+                gap: settingsOpen ? "8px" : "0",
+                boxSizing: "border-box",
+                width: "100%",
+                minHeight: "32px",
+                padding: settingsOpen
+                  ? "2px 12px 4px"
+                  : "2px 34px 4px 12px",
+              }
+            : {
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "flex-start",
+                gap: "8px",
+                boxSizing: "border-box",
+                width: "calc(100% + 43px)",
+                minWidth: 0,
+                minHeight: "32px",
+                marginLeft: "-43px",
+                padding: "2px 0 6px",
+              }
+        }
+      >
+        {settingsOpen ? (
+          <>
+            {headerButton}
+            <div style={subheaderTextStyle}>{strings.settings}</div>
+          </>
+        ) : (
+          <>
+            <div style={subheaderTextStyle}>{strings.home}</div>
+            {headerButton}
+          </>
+        )}
+      </HeaderFocusable>
+    </HeaderFocusable>
+  );
+}
+
+function NavBlock(props: { label: string; children: any; style?: any }) {
+  const [focused, setFocused] = useState(false);
+  return (
+    <Focusable
+      aria-label={props.label}
+      noFocusRing
+      onActivate={() => {}}
+      onClick={() => {}}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        ...(props.style || {}),
+        borderRadius: "8px",
+        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.85)" : "none",
+        background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+      }}
+    >
+      {props.children}
+    </Focusable>
+  );
+}
+
+let lastGameStoreOpen = 0;
+
+function openGameStore(appid?: string) {
+  if (!appid || !/^\d+$/.test(appid)) return;
+  const now = Date.now();
+  if (now - lastGameStoreOpen < 700) return;
+  lastGameStoreOpen = now;
+  Navigation.NavigateToSteamWeb(
+    `https://store.steampowered.com/app/${appid}/`,
+  );
+  Navigation.CloseSideMenus();
+}
+
+function GameLink(props: {
+  appid?: string;
+  name: string;
+  openStoreText: string;
+  children?: any;
+  style?: any;
+}) {
+  const [focused, setFocused] = useState(false);
+  if (!props.appid || !/^\d+$/.test(props.appid)) {
+    return <span style={props.style}>{props.children || props.name}</span>;
+  }
+  const open = () => openGameStore(props.appid);
+  return (
+    <Focusable
+      className="friend-activity-game-link"
+      data-appid={props.appid}
+      data-game-name={props.name}
+      aria-label={`${props.openStoreText}: ${props.name}`}
+      title={`${props.openStoreText}: ${props.name}`}
+      noFocusRing
+      onActivate={open}
+      onClick={open}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        display: "inline-flex",
+        verticalAlign: "baseline",
+        padding: "1px 3px",
+        margin: "-1px -3px",
+        borderRadius: "5px",
+        cursor: "pointer",
+        color: "#66c0f4",
+        fontWeight: 650,
+        textDecoration: "underline",
+        textDecorationColor: "rgba(102,192,244,0.45)",
+        textUnderlineOffset: "2px",
+        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
+        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
+        ...(props.style || {}),
+      }}
+    >
+      {props.children || props.name}
+    </Focusable>
+  );
+}
+
+function safeExternalUrl(value: string) {
+  try {
+    const raw = String(value || "").trim();
+    if (!raw || raw.length > 2048 || /[\s\x00-\x1f\x7f]/.test(raw)) return "";
+    const url = new URL(raw.startsWith("www.") ? `https://${raw}` : raw);
+    if (
+      (url.protocol !== "http:" && url.protocol !== "https:") ||
+      !url.hostname ||
+      url.username ||
+      url.password
+    ) {
+      return "";
+    }
+    return url.toString();
+  } catch (e) {
+    return "";
+  }
+}
+
+let lastExternalLinkOpen = 0;
+type PendingProfileRestore = {
+  url: string;
+  name: string;
+  text: string;
+  scrollTop: number;
+  openedAt: number;
+  seenHidden: boolean;
+};
+let pendingProfileRestore: PendingProfileRestore | null = null;
+const profileRestoreDocuments = new Set<Document>();
+
+function savePendingProfileRestore() {
+  try {
+    if (pendingProfileRestore) {
+      window.localStorage.setItem(
+        "friend-activity-profile-restore",
+        JSON.stringify(pendingProfileRestore),
+      );
+    } else {
+      window.localStorage.removeItem("friend-activity-profile-restore");
+    }
+  } catch (e) {}
+}
+
+function loadPendingProfileRestore() {
+  if (pendingProfileRestore) return pendingProfileRestore;
+  try {
+    const raw = window.localStorage.getItem(
+      "friend-activity-profile-restore",
+    );
+    if (raw) pendingProfileRestore = JSON.parse(raw);
+  } catch (e) {}
+  return pendingProfileRestore;
+}
+
+function restorePendingProfile() {
+  const pending = loadPendingProfileRestore();
+  if (!pending) return;
+  if (Date.now() - pending.openedAt > 10 * 60 * 1000) {
+    pendingProfileRestore = null;
+    savePendingProfileRestore();
+    return;
+  }
+  const documents = new Set<Document>([document, ...profileRestoreDocuments]);
+  const candidates = Array.from(documents).flatMap(
+    (doc) =>
+      Array.from(
+        doc.querySelectorAll(".friend-activity-profile-link"),
+      ) as HTMLElement[],
+  );
+  const target = candidates.find((element) => {
+    const rect = element.getBoundingClientRect();
+    return (
+      element.dataset.profileUrl === pending.url &&
+      element.dataset.profileName === pending.name &&
+      element.textContent?.trim() === pending.text &&
+      rect.width > 0 &&
+      rect.height > 0
+    );
+  });
+  if (!target) {
+    if (!pending.seenHidden) {
+      pending.seenHidden = true;
+      savePendingProfileRestore();
+    }
+    return;
+  }
+  if (!pending.seenHidden || Date.now() - pending.openedAt < 1200) return;
+  const scrollers: HTMLElement[] = [];
+  let ancestor: HTMLElement | null = target.parentElement;
+  while (ancestor) {
+    if (ancestor.scrollHeight > ancestor.clientHeight + 20) {
+      scrollers.push(ancestor);
+    }
+    ancestor = ancestor.parentElement;
+  }
+  const scroller =
+    scrollers.sort((a, b) => b.clientHeight - a.clientHeight)[0] || null;
+  pendingProfileRestore = null;
+  savePendingProfileRestore();
+  const restore = (force = false) => {
+    if (!target.isConnected) return;
+    if (!force) {
+      const focused = target.ownerDocument.querySelector(".gpfocus");
+      if (focused && focused !== target) return;
+    }
+    if (scroller?.isConnected) scroller.scrollTop = pending.scrollTop;
+    focusElement(target, 10);
+    target.focus({ preventScroll: true });
+    if (scroller?.isConnected) scroller.scrollTop = pending.scrollTop;
+  };
+  restore(true);
+  window.setTimeout(() => restore(true), 80);
+  window.setTimeout(() => restore(true), 300);
+  window.setTimeout(() => restore(false), 800);
+  window.setTimeout(() => restore(false), 1500);
+  window.setTimeout(() => restore(false), 2500);
+}
+let pendingExternalLinkRestore: {
+  opener: HTMLElement;
+  scrollers: { element: HTMLElement; top: number; left: number }[];
+  openedAt: number;
+  timer: number;
+} | null = null;
+
+function restoreExternalLinkFocus() {
+  const pending = pendingExternalLinkRestore;
+  if (!pending) return;
+  pendingExternalLinkRestore = null;
+  window.clearInterval(pending.timer);
+  const restore = () => {
+    pending.scrollers.forEach((entry) => {
+      if (entry.element.isConnected) {
+        entry.element.scrollTop = entry.top;
+        entry.element.scrollLeft = entry.left;
+      }
+    });
+    if (pending.opener.isConnected) {
+      focusElement(pending.opener, 10);
+      pending.scrollers.forEach((entry) => {
+        if (entry.element.isConnected) {
+          entry.element.scrollTop = entry.top;
+          entry.element.scrollLeft = entry.left;
+        }
+      });
+    }
+  };
+  restore();
+  window.setTimeout(restore, 80);
+  window.setTimeout(restore, 300);
+}
+
+function openExternalLink(value: string, opener?: HTMLElement | null) {
+  const url = safeExternalUrl(value);
+  if (!url) return;
+  const now = Date.now();
+  if (now - lastExternalLinkOpen < 700) return;
+  lastExternalLinkOpen = now;
+  const target =
+    opener ||
+    (document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null);
+  if (target) {
+    const scrollers: { element: HTMLElement; top: number; left: number }[] = [];
+    let node: HTMLElement | null = target;
+    while (node) {
+      if (
+        node.scrollHeight > node.clientHeight ||
+        node.scrollWidth > node.clientWidth
+      ) {
+        scrollers.push({
+          element: node,
+          top: node.scrollTop,
+          left: node.scrollLeft,
+        });
+      }
+      node = node.parentElement;
+    }
+    if (pendingExternalLinkRestore) {
+      window.clearInterval(pendingExternalLinkRestore.timer);
+    }
+    const pending = {
+      opener: target,
+      scrollers,
+      openedAt: now,
+      timer: 0,
+    };
+    pending.timer = window.setInterval(() => {
+      const age = Date.now() - pending.openedAt;
+      if (age > 10 * 60 * 1000 || !pending.opener.isConnected) {
+        window.clearInterval(pending.timer);
+        if (pendingExternalLinkRestore === pending) {
+          pendingExternalLinkRestore = null;
+        }
+        return;
+      }
+      const doc = pending.opener.ownerDocument;
+      const rect = pending.opener.getBoundingClientRect();
+      if (
+        age > 1200 &&
+        doc.hasFocus() &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        pendingExternalLinkRestore === pending
+      ) {
+        restoreExternalLinkFocus();
+      }
+    }, 350);
+    pendingExternalLinkRestore = pending;
+    if (target.ownerDocument) {
+      profileRestoreDocuments.add(target.ownerDocument);
+    }
+    if (target.dataset.profileUrl) {
+      pendingProfileRestore = {
+        url: target.dataset.profileUrl,
+        name: target.dataset.profileName || "",
+        text: target.textContent?.trim() || "",
+        scrollTop: Math.max(0, ...scrollers.map((entry) => entry.top)),
+        openedAt: now,
+        seenHidden: false,
+      };
+      savePendingProfileRestore();
+      window.setTimeout(() => {
+        const pending = loadPendingProfileRestore();
+        if (pending && pending.openedAt === now && !pending.seenHidden) {
+          pending.seenHidden = true;
+          savePendingProfileRestore();
+          restorePendingProfile();
+        }
+      }, 1500);
+    }
+  }
+  Navigation.NavigateToSteamWeb(url);
+  Navigation.CloseSideMenus();
+}
+
+function ExternalLink(props: {
+  url: string;
+  openLinkText: string;
+  children: any;
+}) {
+  const [focused, setFocused] = useState(false);
+  const linkRef = useRef<HTMLElement | null>(null);
+  const url = safeExternalUrl(props.url);
+  if (!url) return <span>{props.children}</span>;
+  const open = (event?: any) => {
+    const opener =
+      (event?.currentTarget as HTMLElement | undefined) ||
+      linkRef.current ||
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    openExternalLink(url, opener);
+  };
+  return (
+    <Focusable
+      ref={(element: HTMLElement | null) => {
+        linkRef.current = element;
+      }}
+      className="friend-activity-external-link"
+      data-url={url}
+      aria-label={`${props.openLinkText}: ${url}`}
+      title={url}
+      noFocusRing
+      onActivate={open}
+      onClick={open}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        display: "inline-flex",
+        verticalAlign: "baseline",
+        maxWidth: "100%",
+        padding: "1px 3px",
+        margin: "-1px -3px",
+        borderRadius: "5px",
+        cursor: "pointer",
+        color: "#66c0f4",
+        fontWeight: 600,
+        textDecoration: "underline",
+        textDecorationColor: "rgba(102,192,244,0.5)",
+        textUnderlineOffset: "2px",
+        overflowWrap: "anywhere",
+        wordBreak: "break-word",
+        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
+        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
+      }}
+    >
+      {props.children}
+    </Focusable>
+  );
+}
+
+function safeProfileUrl(value?: string) {
+  try {
+    const raw = String(value || "").trim();
+    if (!raw || raw.length > 512 || /[\s\x00-\x1f\x7f]/.test(raw)) return "";
+    const url = new URL(raw, "https://steamcommunity.com/");
+    if (
+      url.protocol !== "https:" ||
+      url.hostname !== "steamcommunity.com" ||
+      url.username ||
+      url.password ||
+      !/^\/(?:profiles\/\d+|id\/[^/]+|groups\/[^/]+|gid\/\d+)\/?$/i.test(
+        url.pathname,
+      )
+    ) {
+      return "";
+    }
+    return `https://steamcommunity.com${url.pathname.replace(/\/$/, "")}/`;
+  } catch (e) {
+    return "";
+  }
+}
+
+function ProfileLink(props: {
+  url?: string;
+  name: string;
+  openProfileText: string;
+  children: any;
+  style?: any;
+}) {
+  const [focused, setFocused] = useState(false);
+  const linkRef = useRef<HTMLElement | null>(null);
+  const url = safeProfileUrl(props.url);
+  if (!url) return <span style={props.style}>{props.children}</span>;
+  const open = (event?: any) => {
+    const opener =
+      (event?.currentTarget as HTMLElement | undefined) ||
+      linkRef.current ||
+      (document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null);
+    openExternalLink(url, opener);
+  };
+  return (
+    <Focusable
+      ref={(element: HTMLElement | null) => {
+        linkRef.current = element;
+        if (element?.ownerDocument) {
+          profileRestoreDocuments.add(element.ownerDocument);
+        }
+      }}
+      className="friend-activity-profile-link"
+      data-profile-url={url}
+      data-profile-name={props.name}
+      aria-label={`${props.openProfileText}: ${props.name}`}
+      title={`${props.openProfileText}: ${props.name}`}
+      noFocusRing
+      onActivate={open}
+      onClick={open}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={{
+        display: "inline-flex",
+        verticalAlign: "baseline",
+        padding: "1px 3px",
+        margin: "-1px -3px",
+        borderRadius: "5px",
+        cursor: "pointer",
+        color: "inherit",
+        textDecoration: "none",
+        boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
+        background: focused ? "rgba(26,159,255,0.16)" : "transparent",
+        ...(props.style || {}),
+      }}
+    >
+      {props.children}
+    </Focusable>
+  );
+}
+
+function trimRawUrl(value: string) {
+  let url = value;
+  while (/[.,;:!?]$/.test(url)) url = url.slice(0, -1);
+  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+  while (url && pairs[url[url.length - 1]]) {
+    const close = url[url.length - 1];
+    const open = pairs[close];
+    const opens = url.split(open).length - 1;
+    const closes = url.split(close).length - 1;
+    if (closes <= opens) break;
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
+function renderRichText(
+  text: string,
+  games: GameRef[] | undefined,
+  links: BodyLink[] | undefined,
+  openStoreText: string,
+  openLinkText: string,
+  truncated = false,
+) {
+  const gameRefs = (games || [])
+    .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
+    .sort((a, b) => b.name.length - a.name.length);
+  const bodyLinks = (links || [])
+    .map((link) => ({ text: link.text.trim(), url: safeExternalUrl(link.url) }))
+    .filter((link) => link.text && link.url)
+    .sort((a, b) => b.text.length - a.text.length);
+  if (!text) return text;
+
+  const nodes: any[] = [];
+  const usedLinks = new Set<BodyLink>();
+  let rest = text;
+  let offset = 0;
+  let key = 0;
+  while (rest) {
+    type Candidate = {
+      index: number;
+      length: number;
+      priority: number;
+      node: any;
+      link?: BodyLink;
+    };
+    let best: Candidate | null = null;
+    const consider = (candidate: Candidate) => {
+      if (candidate.index < 0 || candidate.length <= 0) return;
+      const atTruncatedEnd =
+        truncated &&
+        offset + candidate.index + candidate.length >= text.length - 3 &&
+        text.endsWith("...");
+      if (atTruncatedEnd) return;
+      if (
+        !best ||
+        candidate.index < best.index ||
+        (candidate.index === best.index &&
+          (candidate.length > best.length ||
+            (candidate.length === best.length &&
+              candidate.priority > best.priority)))
+      ) {
+        best = candidate;
+      }
+    };
+
+    for (const link of bodyLinks) {
+      if (usedLinks.has(link)) continue;
+      const index = rest.indexOf(link.text);
+      consider({
+        index,
+        length: link.text.length,
+        priority: 3,
+        link,
+        node: (
+          <ExternalLink
+            key={`link-${key}-${link.url}`}
+            url={link.url}
+            openLinkText={openLinkText}
+          >
+            {link.text}
+          </ExternalLink>
+        ),
+      });
+    }
+
+    const rawUrlPattern = /\b(?:https?:\/\/|www\.)[^\s<>"']+/gi;
+    let rawMatch: RegExpExecArray | null;
+    while ((rawMatch = rawUrlPattern.exec(rest))) {
+      const label = trimRawUrl(rawMatch[0]);
+      const url = safeExternalUrl(label);
+      if (!url) continue;
+      consider({
+        index: rawMatch.index,
+        length: label.length,
+        priority: 2,
+        node: (
+          <ExternalLink
+            key={`raw-link-${key}-${url}`}
+            url={url}
+            openLinkText={openLinkText}
+          >
+            {label}
+          </ExternalLink>
+        ),
+      });
+      break;
+    }
+
+    for (const game of gameRefs) {
+      const index = rest.indexOf(game.name);
+      consider({
+        index,
+        length: game.name.length,
+        priority: 1,
+        node: (
+          <GameLink
+            key={`game-${key}-${game.appid}`}
+            appid={game.appid}
+            name={game.name}
+            openStoreText={openStoreText}
+          >
+            {game.name}
+          </GameLink>
+        ),
+      });
+    }
+
+    if (!best) {
+      nodes.push(rest);
+      break;
+    }
+    const chosen: Candidate = best;
+    if (chosen.index > 0) nodes.push(rest.slice(0, chosen.index));
+    nodes.push(chosen.node);
+    if (chosen.link) usedLinks.add(chosen.link);
+    offset += chosen.index + chosen.length;
+    rest = rest.slice(chosen.index + chosen.length);
+    key++;
+  }
+  return nodes;
+}
+
+function textHasRichLink(
+  text: string,
+  games: GameRef[] | undefined,
+  links: BodyLink[] | undefined,
+) {
+  return (
+    textHasGameLink(text, games) ||
+    (links || []).some(
+      (link) => link.text.trim() && text.includes(link.text.trim()),
+    ) ||
+    /\b(?:https?:\/\/|www\.)[^\s<>"']+/i.test(text)
+  );
+}
+
+function renderTextWithGameLinks(
+  text: string,
+  games: GameRef[] | undefined,
+  openStoreText: string,
+) {
+  const refs = (games || [])
+    .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
+    .sort((a, b) => b.name.length - a.name.length);
+  if (!text || !refs.length) return text;
+
+  const nodes: any[] = [];
+  let rest = text;
+  let key = 0;
+  while (rest) {
+    let best: { game: GameRef; index: number } | null = null;
+    for (const game of refs) {
+      const index = rest.indexOf(game.name);
+      if (index >= 0 && (!best || index < best.index)) {
+        best = { game, index };
+      }
+    }
+    if (!best) {
+      nodes.push(rest);
+      break;
+    }
+    if (best.index > 0) nodes.push(rest.slice(0, best.index));
+    nodes.push(
+      <GameLink
+        key={`${best.game.appid}-${key++}`}
+        appid={best.game.appid}
+        name={best.game.name}
+        openStoreText={openStoreText}
+      >
+        {best.game.name}
+      </GameLink>,
+    );
+    rest = rest.slice(best.index + best.game.name.length);
+  }
+  return nodes;
+}
+
+function textHasGameLink(text: string, games: GameRef[] | undefined) {
+  return (games || []).some(
+    (game) => game.name.trim().length >= 2 && text.includes(game.name),
+  );
+}
+
+function largeImageSrc(src: string) {
+  try {
+    const url = new URL(src);
+    if (url.searchParams.has("imw")) url.searchParams.set("imw", "1920");
+    if (url.searchParams.has("imh")) url.searchParams.set("imh", "1920");
+    if (url.searchParams.has("ima")) url.searchParams.set("ima", "fit");
+    url.searchParams.delete("letterbox");
+    url.searchParams.delete("imcolor");
+    return url.toString();
+  } catch (e) {
+    return src;
+  }
+}
+
+function ImagePopup(props: {
+  src: string;
+  title: string;
+  closeText: string;
+  failedText: string;
+  onClose: () => void;
+}) {
+  const [src, setSrc] = useState(() => largeImageSrc(props.src));
+  const [failed, setFailed] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    setSrc(largeImageSrc(props.src));
+    setFailed(false);
+  }, [props.src]);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" || event.code === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onClose();
+      }
+    };
+    const onClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (!target?.closest?.(".friend-activity-image-popup .DialogContent")) {
+        props.onClose();
+      }
+    };
+    const docs = Array.from(
+      new Set([document, rootRef.current?.ownerDocument].filter(Boolean)),
+    ) as Document[];
+    docs.forEach((doc) => {
+      doc.addEventListener("keydown", onKeyDown, true);
+      doc.addEventListener("click", onClick, true);
+    });
+    return () => {
+      docs.forEach((doc) => {
+        doc.removeEventListener("keydown", onKeyDown, true);
+        doc.removeEventListener("click", onClick, true);
+      });
+    };
+  }, [props.onClose]);
+  return (
+    <ModalRoot
+      onCancel={() => props.onClose()}
+      modalClassName="friend-activity-image-popup"
+    >
+      <style>
+        {`.friend-activity-image-popup .DialogContent { width: min(1040px, calc(100vw - 64px)) !important; max-width: calc(100vw - 64px) !important; min-width: 0 !important; max-height: calc(100vh - 64px) !important; padding: 16px !important; box-sizing: border-box !important; overflow: hidden !important; } .friend-activity-image-popup .DialogContent_InnerWidth, .friend-activity-image-popup .DialogContent_InnerWidth > form { width: 100% !important; max-width: 100% !important; box-sizing: border-box !important; }`}
+      </style>
+      <div ref={rootRef}>
+      <Focusable
+        flow-children="column"
+        noFocusRing
+        onCancel={() => props.onClose()}
+        style={{ width: "100%", maxWidth: "100%", boxSizing: "border-box" }}
+      >
+        {failed ? (
+          <div
+            role="img"
+            aria-label={props.failedText}
+            style={{
+              boxSizing: "border-box",
+              width: "100%",
+              minHeight: "240px",
+              borderRadius: "8px",
+              background: "rgba(255,255,255,0.08)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              textAlign: "center",
+              padding: "20px",
+              fontSize: "13px",
+              opacity: 0.78,
+            }}
+          >
+            {props.failedText}
+          </div>
+        ) : (
+          <img
+            src={src}
+            alt={props.title}
+            onError={() => {
+              if (src !== props.src) setSrc(props.src);
+              else setFailed(true);
+            }}
+            style={{
+              boxSizing: "border-box",
+              display: "block",
+              width: "auto",
+              maxWidth: "100%",
+              maxHeight: "calc(100vh - 170px)",
+              margin: "0 auto",
+              objectFit: "contain",
+              borderRadius: "8px",
+              background: "rgba(0,0,0,0.32)",
+            }}
+          />
+        )}
+        <ButtonItem layout="below" onClick={() => props.onClose()}>
+          {props.closeText}
+        </ButtonItem>
+      </Focusable>
+      </div>
+    </ModalRoot>
+  );
+}
+
+function FeedImage(props: {
+  src: string;
+  title: string;
+  artwork: boolean;
+  clickable: boolean;
+  failedText: string;
+  openText: string;
+  closeText: string;
+  storeAppid?: string;
+  storeName?: string;
+  openStoreText?: string;
+}) {
+  const [failed, setFailed] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const modalOpen = useRef(false);
+  const lastOpen = useRef(0);
+  useEffect(() => setFailed(false), [props.src]);
+
+  const openImage = () => {
+    if (props.storeAppid) {
+      openGameStore(props.storeAppid);
+      return;
+    }
+    if (!props.clickable || failed || modalOpen.current) return;
+    const now = Date.now();
+    if (now - lastOpen.current < 500) return;
+    lastOpen.current = now;
+    const wrap = wrapRef.current;
+    const opener =
+      (wrap?.firstElementChild as HTMLElement | null) ||
+      (document.activeElement as HTMLElement | null);
+    const scrollers: { element: HTMLElement; top: number; left: number }[] = [];
+    let node: HTMLElement | null = wrap;
+    while (node) {
+      if (node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth) {
+        scrollers.push({ element: node, top: node.scrollTop, left: node.scrollLeft });
+      }
+      node = node.parentElement;
+    }
+    const doc = wrap?.ownerDocument || document;
+    if (doc.scrollingElement) {
+      const element = doc.scrollingElement as HTMLElement;
+      if (!scrollers.some((entry) => entry.element === element)) {
+        scrollers.push({ element, top: element.scrollTop, left: element.scrollLeft });
+      }
+    }
+    let closed = false;
+    let modal: any = null;
+    const restore = () => {
+      scrollers.forEach((entry) => {
+        entry.element.scrollTop = entry.top;
+        entry.element.scrollLeft = entry.left;
+      });
+      if (opener && opener.isConnected) {
+        focusElement(opener, 10);
+        scrollers.forEach((entry) => {
+          entry.element.scrollTop = entry.top;
+          entry.element.scrollLeft = entry.left;
+        });
+      }
+    };
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      modalOpen.current = false;
+      try {
+        if (modal?.Close) modal.Close();
+        else modal?.close?.();
+      } catch (e) {}
+      window.setTimeout(restore, 60);
+      window.setTimeout(restore, 280);
+    };
+    modalOpen.current = true;
+    modal = showModal(
+      <ImagePopup
+        src={props.src}
+        title={props.title}
+        closeText={props.closeText}
+        failedText={props.failedText}
+        onClose={close}
+      />,
+    );
+  };
+
+  const content = failed ? (
+    <div
+      role="img"
+      aria-label={props.failedText}
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        minHeight: "120px",
+        borderRadius: "7px",
+        background: "rgba(255,255,255,0.08)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        textAlign: "center",
+        padding: "16px",
+        fontSize: "12px",
+        lineHeight: 1.45,
+        opacity: 0.72,
+      }}
+    >
+      {props.failedText}
+    </div>
+  ) : (
+    <img
+      src={props.src}
+      alt={props.title}
+      onError={() => setFailed(true)}
+      style={{
+        boxSizing: "border-box",
+        width: "100%",
+        maxHeight: props.artwork ? "380px" : undefined,
+        objectFit: props.artwork ? "contain" : undefined,
+        background: props.artwork ? "rgba(0,0,0,0.28)" : undefined,
+        borderRadius: "7px",
+        display: "block",
+        pointerEvents: "none",
+      }}
+    />
+  );
+
+  if ((!props.clickable && !props.storeAppid) || (failed && !props.storeAppid)) {
+    return (
+      <NavBlock
+        label={failed ? props.failedText : props.title || props.failedText}
+        style={{ marginTop: "10px", padding: "4px" }}
+      >
+        {content}
+      </NavBlock>
+    );
+  }
+
+  const actionLabel = props.storeAppid
+    ? `${props.openStoreText || props.openText}: ${props.storeName || props.title}`
+    : `${props.openText}: ${props.title}`;
+  return (
+    <div ref={wrapRef} style={{ marginTop: "10px" }}>
+      <Focusable
+        className={
+          props.storeAppid
+            ? "friend-activity-feed-image friend-activity-game-capsule"
+            : "friend-activity-feed-image"
+        }
+        data-appid={props.storeAppid || undefined}
+        data-game-name={props.storeName || undefined}
+        aria-label={actionLabel}
+        title={actionLabel}
+        noFocusRing
+        onActivate={openImage}
+        onClick={openImage}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={{
+          padding: "4px",
+          borderRadius: "8px",
+          cursor: "pointer",
+          boxShadow: focused ? "0 0 0 2px rgba(255,255,255,0.92)" : "none",
+          background: focused ? "rgba(255,255,255,0.05)" : "transparent",
+        }}
+      >
+        {content}
+      </Focusable>
+    </div>
+  );
+}
+
+function DailyRows(props: { entries: DailyEntry[]; t: Strings }) {
+  const statusColor = (status: string) =>
+    status === "in-game"
+      ? "#a4d007"
+      : status === "online"
+        ? "#57cbde"
+        : "rgba(255,255,255,0.38)";
+  return (
+    <div>
+      <div
+        style={{
+          fontSize: "14px",
+          fontWeight: 700,
+          lineHeight: 1.3,
+          marginBottom: "4px",
+        }}
+      >
+        {props.t.daily}
+      </div>
+      {props.entries.map((entry, index) => {
+        const hasInteractive =
+          Boolean(entry.profileUrl) ||
+          entry.segments.some(
+            (segment) => segment.appid || segment.profileUrl,
+          );
+        const rowStyle = {
+          display: "flex",
+          gap: "9px",
+          alignItems: "flex-start",
+          marginTop: index === 0 ? "8px" : "13px",
+          padding: "4px",
+        };
+        const row = (
+          <>
+            <ProfileLink
+              url={entry.profileUrl}
+              name={entry.author}
+              openProfileText={props.t.openProfile}
+              style={{ padding: "2px", margin: "-2px", flexShrink: 0 }}
+            >
+              <div
+                style={{
+                  borderRadius: "4px",
+                  boxShadow: `0 0 0 2px ${statusColor(entry.status)}`,
+                  flexShrink: 0,
+                  lineHeight: 0,
+                }}
+              >
+                <Avatar src={entry.avatar} name={entry.author} size={32} />
+              </div>
+            </ProfileLink>
+            <div
+              style={{
+                minWidth: 0,
+                fontSize: "13px",
+                lineHeight: 1.45,
+                color: "rgba(255,255,255,0.58)",
+              }}
+            >
+              {entry.segments.map((segment, segmentIndex) =>
+                segment.appid ? (
+                  <GameLink
+                    key={segmentIndex}
+                    appid={segment.appid}
+                    name={segment.text.trim()}
+                    openStoreText={props.t.openStore}
+                  >
+                    {segment.text}
+                  </GameLink>
+                ) : segment.profileUrl ? (
+                  <ProfileLink
+                    key={segmentIndex}
+                    url={segment.profileUrl}
+                    name={segment.text.trim()}
+                    openProfileText={props.t.openProfile}
+                    style={{ color: "#ffffff", fontWeight: 600 }}
+                  >
+                    {segment.text}
+                  </ProfileLink>
+                ) : (
+                  <span
+                    key={segmentIndex}
+                    style={
+                      segment.strong
+                        ? { color: "#ffffff", fontWeight: 600 }
+                        : undefined
+                    }
+                  >
+                    {segment.text}
+                  </span>
+                ),
+              )}
+              {entry.achievements.length ? (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    gap: "4px",
+                    marginLeft: "6px",
+                    verticalAlign: "middle",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  {entry.achievements.map((achievement, achievementIndex) => (
+                    <img
+                      key={`${achievement.src}-${achievementIndex}`}
+                      src={achievement.src}
+                      alt={achievement.title}
+                      title={achievement.title}
+                      style={{
+                        width: "28px",
+                        height: "28px",
+                        borderRadius: "3px",
+                        objectFit: "cover",
+                        display: "block",
+                        background: "rgba(255,255,255,0.08)",
+                      }}
+                    />
+                  ))}
+                </span>
+              ) : null}
+            </div>
+          </>
+        );
+        return hasInteractive ? (
+          <div key={`${entry.author}-${index}`} style={rowStyle}>
+            {row}
+          </div>
+        ) : (
+          <NavBlock
+            key={`${entry.author}-${index}`}
+            label={entry.segments.map((segment) => segment.text).join("")}
+            style={rowStyle}
+          >
+            {row}
+          </NavBlock>
+        );
+      })}
+    </div>
+  );
+}
+
+const expandedCommentKeys = new Set<string>(
+  (() => {
+    try {
+      const raw = window.localStorage.getItem(
+        "friend-activity-expanded-comments",
+      );
+      const values = raw ? JSON.parse(raw) : [];
+      return Array.isArray(values) ? values.filter((v) => typeof v === "string") : [];
+    } catch (e) {
+      return [];
+    }
+  })(),
+);
+
+function saveExpandedCommentKeys() {
+  try {
+    window.localStorage.setItem(
+      "friend-activity-expanded-comments",
+      JSON.stringify(Array.from(expandedCommentKeys).slice(-50)),
+    );
+  } catch (e) {}
+}
+
+function Card(props: {
+  item: FeedItem;
+  t: Strings;
+  ownerName: string;
+  onAction: (
+    action: any,
+    label: string,
+    successMessage?: string | null,
+    quietFailure?: boolean,
+  ) => Promise<ActionResult>;
+  onDeleteStatus: (item: FeedItem) => Promise<ActionResult>;
+}) {
+  const { item } = props;
+  const [showComments, setShowComments] = useState(() =>
+    expandedCommentKeys.has(item.key),
+  );
+  const [commentText, setCommentText] = useState("");
+  const [comments, setComments] = useState<FeedComment[]>(item.comments || []);
+  const [commentCount, setCommentCount] = useState(item.commentCount || 0);
+  const [commentBusy, setCommentBusy] = useState(false);
+  const [commentMessage, setCommentMessage] = useState("");
+  const [deletingCommentId, setDeletingCommentId] = useState("");
+  const [voted, setVoted] = useState(Boolean(item.vote?.voted));
+  const [voteCount, setVoteCount] = useState<number | null>(item.voteCount);
+  const [votersText, setVotersText] = useState(() =>
+    initialVotersText(item, props.t),
+  );
+  const [voteBusy, setVoteBusy] = useState(false);
+  const [voteMessage, setVoteMessage] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteMessage, setDeleteMessage] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [readFocused, setReadFocused] = useState(false);
+  const lastReadToggle = useRef(0);
+  const toggleRead = () => {
+    const now = Date.now();
+    if (now - lastReadToggle.current < 350) return;
+    lastReadToggle.current = now;
+    setExpanded((value) => !value);
+  };
+  useEffect(() => {
+    setVoted(Boolean(item.vote?.voted));
+    setVoteCount(item.voteCount);
+    setVotersText(initialVotersText(item, props.t));
+  }, [item.vote?.voted, item.voteCount, item.voters, item.vote?.kind, props.t]);
+  useEffect(() => {
+    setComments(item.comments || []);
+    setCommentCount(item.commentCount || 0);
+  }, [item.comments, item.commentCount]);
+  const activity = activityText(item);
+  const daily = item.daily || [];
+  const bodyParts = paragraphs(item.body);
+  const bodyText = bodyParts.join("\n\n");
+  const longBody = bodyText.length > 420;
+  const visibleBody =
+    longBody && !expanded
+      ? `${bodyText.slice(0, 380).trimEnd()}...`
+      : bodyText;
+  const games = (item.games || []).filter((game) => /^\d+$/.test(game.appid));
+  const headerHasGame = textHasGameLink(activity, games);
+  const bodyHasRichLink = textHasRichLink(visibleBody, games, item.links);
+  const visibleParagraphs = paragraphs(visibleBody);
+  const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}`;
+  const hiddenGames = games.filter(
+    (game) => !game.name || !visibleGameText.includes(game.name),
+  );
+
+  const performVote = async (desired: boolean) => {
+    if (!item.vote || voteBusy) return;
+    const v = item.vote;
+    let action: any = null;
+    if (v.kind === "thread") {
+      action = { kind: "vote_thread", id: v.id, voted: desired };
+    } else if (v.kind === "publishedfile") {
+      action = { kind: "vote_publishedfile", id: v.id, voted: desired };
+    } else if (v.kind === "review") {
+      action = { kind: "vote_review", id: v.id, voted: desired };
+    } else if (v.kind === "announcement") {
+      action = {
+        kind: "vote_announcement",
+        url: v.url,
+        id: v.id,
+        clan: v.clan,
+        voted: desired,
+      };
+    }
+    if (!action) {
+      setVoteMessage(props.t.rateFailed);
+      return;
+    }
+    setVoteBusy(true);
+    setVoteMessage("");
+    try {
+      const result = await props.onAction(
+        action,
+        desired ? props.t.rate : props.t.removeRate,
+        null,
+        true,
+      );
+      if (!result.ok) {
+        setVoteMessage(props.t.rateFailed);
+        return;
+      }
+      const nextCount =
+        typeof result.upvotes === "number"
+          ? result.upvotes
+          : voteCount === null
+            ? null
+            : Math.max(0, voteCount + (desired ? 1 : -1));
+      setVoted(desired);
+      setVoteCount(nextCount);
+      setVotersText(
+        typeof result.voters === "string" && result.voters
+          ? result.voters
+          : updatedVotersText(
+              item,
+              votersText,
+              desired,
+              nextCount,
+              props.ownerName,
+              props.t,
+            ),
+      );
+      setVoteMessage("");
+    } catch (e) {
+      setVoteMessage(props.t.rateFailed);
+    } finally {
+      setVoteBusy(false);
+    }
+  };
+
+  const vote = (event?: any) => {
+    if (!item.vote || voteBusy) return;
+    void performVote(!voted);
+  };
+
+  const sendComment = async () => {
+    const text = commentText.trim();
+    if (!item.thread || !text || commentBusy) return;
+    setCommentBusy(true);
+    setCommentMessage("");
+    try {
+      const result = await props.onAction(
+        { kind: "comment", thread: item.thread, text },
+        props.t.comment,
+        null,
+        true,
+      );
+      if (!result.ok) {
+        setCommentMessage(result.message || props.t.failed);
+        return;
+      }
+      const posted: FeedComment = result.comment || {
+        id: `local-${Date.now()}`,
+        author: props.ownerName || item.author,
+        avatar: "",
+        time: props.t.justNow,
+        text,
+        deleteComment: null,
+      };
+      setComments((prev) => [
+        ...prev.filter(
+          (candidate) =>
+            !posted.id || candidate.id !== posted.id,
+        ),
+        posted,
+      ]);
+      setCommentCount(
+        typeof result.totalCount === "number"
+          ? result.totalCount
+          : commentCount + 1,
+      );
+      setCommentText("");
+      setShowComments(true);
+    } catch (e) {
+      setCommentMessage(props.t.failed);
+    } finally {
+      setCommentBusy(false);
+    }
+  };
+
+  const deleteComment = (comment: FeedComment) => {
+    if (!comment.deleteComment || deletingCommentId) return;
+    let modal: any = null;
+    const close = () => {
+      if (modal) modal.Close();
+    };
+    modal = showModal(
+      <ConfirmModal
+        strTitle={props.t.deleteCommentTitle}
+        strDescription={props.t.deleteCommentBody}
+        strOKButtonText={props.t.deleteComment}
+        strCancelButtonText={props.t.close}
+        bDestructiveWarning
+        onCancel={close}
+        onOK={async () => {
+          close();
+          setDeletingCommentId(comment.deleteComment?.id || comment.id || "busy");
+          setCommentMessage("");
+          try {
+            const result = await props.onAction(
+              {
+                kind: "delete_comment",
+                thread: comment.deleteComment?.thread,
+                id: comment.deleteComment?.id,
+              },
+              props.t.deleteComment,
+              null,
+              true,
+            );
+            if (!result.ok) {
+              setCommentMessage(
+                result.message || props.t.deleteCommentFailed,
+              );
+              return;
+            }
+            setComments((prev) =>
+              prev.filter(
+                (candidate) =>
+                  candidate.deleteComment?.id !== comment.deleteComment?.id &&
+                  candidate.id !== comment.id,
+              ),
+            );
+            setCommentCount(
+              typeof result.totalCount === "number"
+                ? result.totalCount
+                : Math.max(0, commentCount - 1),
+            );
+          } catch (e) {
+            setCommentMessage(props.t.deleteCommentFailed);
+          } finally {
+            setDeletingCommentId("");
+          }
+        }}
+      />,
+    );
+  };
+
+  const deleteStatus = () => {
+    if (!item.deleteStatus || deleteBusy) return;
+    let modal: any = null;
+    const close = () => {
+      if (modal) modal.Close();
+    };
+    modal = showModal(
+      <ConfirmModal
+        strTitle={props.t.deleteStatusTitle}
+        strDescription={props.t.deleteStatusBody}
+        strOKButtonText={props.t.deleteStatus}
+        strCancelButtonText={props.t.close}
+        bDestructiveWarning
+        onCancel={close}
+        onOK={async () => {
+          close();
+          setDeleteBusy(true);
+          setDeleteMessage("");
+          try {
+            const result = await props.onDeleteStatus(item);
+            if (!result.ok) {
+              setDeleteMessage(result.message || props.t.deleteStatusFailed);
+            }
+          } catch (e) {
+            setDeleteMessage(props.t.deleteStatusFailed);
+          } finally {
+            setDeleteBusy(false);
+          }
+        }}
+      />,
+    );
+  };
+
+  return (
+    <Focusable
+      className="friend-activity-card"
+      flow-children="column"
+      noFocusRing
+      style={{
+        background: "rgba(255,255,255,0.06)",
+        borderRadius: "10px",
+        padding: "12px",
+        marginBottom: "12px",
+      }}
+    >
+      {daily.length ? (
+        <DailyRows entries={daily} t={props.t} />
+      ) : (
+        (() => {
+          const header = (
+            <>
+              <ProfileLink
+                url={item.profileUrl}
+                name={item.author}
+                openProfileText={props.t.openProfile}
+                style={{
+                  display: "inline-flex",
+                  padding: "2px",
+                  margin: "-2px",
+                  flexShrink: 0,
+                }}
+              >
+                <Avatar src={item.avatar} name={item.author} size={36} />
+              </ProfileLink>
+              <div style={{ minWidth: 0, lineHeight: 1.3 }}>
+                <ProfileLink
+                  url={item.profileUrl}
+                  name={item.author}
+                  openProfileText={props.t.openProfile}
+                  style={{
+                    display: "inline-flex",
+                    fontWeight: 700,
+                    fontSize: "14px",
+                  }}
+                >
+                  {item.author}
+                </ProfileLink>
+                {activity ? (
+                  <span style={{ fontSize: "13px", opacity: 0.82 }}>
+                    {" "}
+                    {renderTextWithGameLinks(
+                      activity,
+                      games,
+                      props.t.openStore,
+                    )}
+                  </span>
+                ) : null}
+              </div>
+            </>
+          );
+          const headerStyle = {
+            display: "flex",
+            gap: "10px",
+            alignItems: "center",
+            padding: "4px",
+          };
+          return item.profileUrl || headerHasGame ? (
+            <div style={headerStyle}>{header}</div>
+          ) : (
+            <NavBlock label={`${item.author} ${activity}`} style={headerStyle}>
+              {header}
+            </NavBlock>
+          );
+        })()
+      )}
+      {!daily.length &&
+        item.images.map((src, imageIndex) => {
+          const kind = item.imageKinds?.[imageIndex] || "";
+          const clickable =
+            kind === "screenshot" ||
+            kind === "artwork" ||
+            Boolean(item.artwork) ||
+            Boolean(item.screenshot) ||
+            /screenshot|tangkapan layar/i.test(activity);
+          const storeAppid =
+            kind === "game" ? item.imageAppids?.[imageIndex] : undefined;
+          const storeGame = games.find((game) => game.appid === storeAppid);
+          return (
+            <FeedImage
+              key={`${src}-${imageIndex}`}
+              src={src}
+              title={storeGame?.name || item.title || activity || item.author}
+              artwork={Boolean(item.artwork) || kind === "artwork"}
+              clickable={clickable}
+              failedText={props.t.imageFailed}
+              openText={props.t.openImage}
+              closeText={props.t.close}
+              storeAppid={storeAppid}
+              storeName={storeGame?.name || activity}
+              openStoreText={props.t.openStore}
+            />
+          );
+        })}
+      {!daily.length && item.title ? (
+        <NavBlock
+          label={item.title}
+          style={{ marginTop: "10px", padding: "4px" }}
+        >
+          <div
+            style={{
+              fontSize: "15px",
+              fontWeight: 750,
+              lineHeight: 1.4,
+              overflowWrap: "anywhere",
+            }}
+          >
+            {item.title}
+          </div>
+        </NavBlock>
+      ) : null}
+      {!daily.length && visibleBody ? (
+        <>
+          {bodyHasRichLink ? (
+            <div style={{ marginTop: "10px", padding: "4px" }}>
+              {visibleParagraphs.map((part, i) => (
+                <p
+                  key={i}
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    fontSize: "13px",
+                    lineHeight: 1.55,
+                    opacity: 0.92,
+                    margin: i === 0 ? "0" : "10px 0 0",
+                  }}
+                >
+                  {renderRichText(
+                    part,
+                    games,
+                    item.links,
+                    props.t.openStore,
+                    props.t.openLink,
+                    longBody &&
+                      !expanded &&
+                      i === visibleParagraphs.length - 1,
+                  )}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <NavBlock
+              label={visibleBody.slice(0, 160)}
+              style={{ marginTop: "10px", padding: "4px" }}
+            >
+              {paragraphs(visibleBody).map((part, i) => (
+                <p
+                  key={i}
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    fontSize: "13px",
+                    lineHeight: 1.55,
+                    opacity: 0.92,
+                    margin: i === 0 ? "0" : "10px 0 0",
+                  }}
+                >
+                  {part}
+                </p>
+              ))}
+            </NavBlock>
+          )}
+          {longBody ? (
+            <Focusable
+              aria-label={expanded ? props.t.close : props.t.readMore}
+              onActivate={toggleRead}
+              onClick={toggleRead}
+              onFocus={() => setReadFocused(true)}
+              onBlur={() => setReadFocused(false)}
+              style={{
+                boxShadow: readFocused ? "0 0 0 2px #ffffff" : "none",
+                display: "inline-block",
+                marginTop: "8px",
+                padding: "5px 9px",
+                borderRadius: "12px",
+                background: "rgba(255,255,255,0.09)",
+                fontSize: "12px",
+                fontWeight: 700,
+              }}
+            >
+              {expanded ? props.t.close : props.t.readMore}
+            </Focusable>
+          ) : null}
+        </>
+      ) : null}
+      {!daily.length && hiddenGames.length ? (
+        <Focusable
+          flow-children="row"
+          noFocusRing
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "8px",
+            marginTop: "10px",
+          }}
+        >
+          {hiddenGames.map((game) => (
+            <GameLink
+              key={game.appid}
+              appid={game.appid}
+              name={game.name || game.appid}
+              openStoreText={props.t.openStore}
+              style={{
+                alignItems: "center",
+                gap: "7px",
+                padding: "4px 8px 4px 4px",
+                margin: "0",
+                borderRadius: "8px",
+                background: "rgba(255,255,255,0.07)",
+                textDecoration: "none",
+                fontSize: "12px",
+                lineHeight: 1.35,
+              }}
+            >
+              <img
+                src={`https://shared.akamai.steamstatic.com/store_item_assets/steam/apps/${game.appid}/capsule_231x87.jpg`}
+                alt=""
+                style={{
+                  width: "64px",
+                  height: "24px",
+                  objectFit: "cover",
+                  borderRadius: "4px",
+                  display: "block",
+                  pointerEvents: "none",
+                }}
+              />
+              <span>{game.name || game.appid}</span>
+            </GameLink>
+          ))}
+        </Focusable>
+      ) : null}
+      {votersText ? (
+        <NavBlock
+          label={votersText}
+          style={{
+            fontSize: "11px",
+            lineHeight: 1.4,
+            opacity: 0.68,
+            marginTop: "10px",
+            padding: "4px",
+          }}
+        >
+          {votersText}
+        </NavBlock>
+      ) : null}
+      {item.vote || item.thread || item.deleteStatus ? (
+        <>
+          <style>
+            {`button.friend-activity-rate-active.DialogButton.Secondary[aria-pressed="true"] { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.55), 0 0 10px rgba(26,159,255,0.45) !important; } button.friend-activity-rate-active.DialogButton.Secondary[aria-pressed="true"]:focus, button.friend-activity-rate-active.DialogButton.Secondary[aria-pressed="true"]:focus-visible, button.friend-activity-rate-active.DialogButton.Secondary[aria-pressed="true"].gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 10px rgba(26,159,255,0.45) !important; }`}
+          </style>
+          <Focusable
+          flow-children="row"
+          noFocusRing
+          style={{
+            display: "flex",
+            gap: "8px",
+            alignItems: "center",
+            marginTop: "12px",
+          }}
+        >
+          {item.vote ? (
+            <IconAction
+              label={voted ? props.t.removeRate : props.t.rate}
+              onClick={vote}
+              disabled={voteBusy}
+              active={voted}
+              rate
+              className={voted ? "friend-activity-rate-active" : "friend-activity-rate"}
+            >
+              <FaThumbsUp size={16} />
+              {voteCount !== null ? <span>{voteCount}</span> : null}
+            </IconAction>
+          ) : null}
+          {item.thread ? (
+            <IconAction
+              label={
+                showComments
+                  ? props.t.hideComments
+                  : `${props.t.comments}, ${commentCount}`
+              }
+              onClick={() => {
+                const next = !showComments;
+                if (next) expandedCommentKeys.add(item.key);
+                else expandedCommentKeys.delete(item.key);
+                saveExpandedCommentKeys();
+                setShowComments(next);
+              }}
+              active={showComments}
+            >
+              <FaRegComment size={16} />
+              <span>{commentCount}</span>
+            </IconAction>
+          ) : null}
+          {item.deleteStatus ? (
+            <IconAction
+              label={props.t.deleteStatus}
+              onClick={deleteStatus}
+              disabled={deleteBusy}
+              className="friend-activity-delete-status"
+            >
+              <FaTrashAlt size={15} />
+            </IconAction>
+          ) : null}
+          </Focusable>
+        </>
+      ) : null}
+      {voteMessage ? (
+        <div
+          role="status"
+          style={{ fontSize: "11px", opacity: 0.78, marginTop: "7px" }}
+        >
+          {voteMessage}
+        </div>
+      ) : null}
+      {deleteMessage ? (
+        <div
+          role="status"
+          style={{ fontSize: "11px", opacity: 0.78, marginTop: "7px" }}
+        >
+          {deleteMessage}
+        </div>
+      ) : null}
+      {showComments ? (
+        <div style={{ marginTop: "12px" }}>
+          {comments.map((c, i) => (
+            <div
+              key={c.id || `${c.author}-${i}`}
+              style={{
+                display: "flex",
+                gap: "8px",
+                marginBottom: "12px",
+                fontSize: "12px",
+                padding: "4px",
+              }}
+            >
+              <ProfileLink
+                url={c.profileUrl}
+                name={c.author}
+                openProfileText={props.t.openProfile}
+                style={{
+                  display: "inline-flex",
+                  padding: "2px",
+                  margin: "-2px",
+                  flexShrink: 0,
+                  alignSelf: "flex-start",
+                }}
+              >
+                <Avatar src={c.avatar} name={c.author} size={24} />
+              </ProfileLink>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontWeight: 700, lineHeight: 1.35 }}>
+                  <ProfileLink
+                    url={c.profileUrl}
+                    name={c.author}
+                    openProfileText={props.t.openProfile}
+                    style={{ display: "inline-flex", fontWeight: 700 }}
+                  >
+                    {c.author}
+                  </ProfileLink>{" "}
+                  <span style={{ fontWeight: 400, opacity: 0.65 }}>{c.time}</span>
+                </div>
+                <NavBlock
+                  label={`${c.author} ${c.text}`}
+                  style={{ padding: "2px", margin: "0 -2px" }}
+                >
+                  <div
+                    style={{
+                      whiteSpace: "pre-wrap",
+                      lineHeight: 1.45,
+                      marginTop: "2px",
+                    }}
+                  >
+                    {c.text}
+                  </div>
+                </NavBlock>
+              </div>
+              {c.deleteComment ? (
+                <IconAction
+                  label={props.t.deleteComment}
+                  onClick={() => deleteComment(c)}
+                  disabled={Boolean(deletingCommentId)}
+                  compact
+                  className="friend-activity-delete-comment"
+                >
+                  <FaTrashAlt size={13} />
+                </IconAction>
+              ) : null}
+            </div>
+          ))}
+          {commentMessage ? (
+            <div
+              role="status"
+              style={{ fontSize: "11px", opacity: 0.78, marginBottom: "8px" }}
+            >
+              {commentMessage}
+            </div>
+          ) : null}
+          <Focusable
+            flow-children="column"
+            noFocusRing
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "8px",
+              boxSizing: "border-box",
+              width: "100%",
+              padding: "10px",
+              borderRadius: "12px",
+              background: "rgba(255,255,255,0.055)",
+              boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+            }}
+          >
+            <div
+              className="friend-activity-comment-field"
+              style={{ minWidth: 0 }}
+            >
+              <style>
+                {`.friend-activity-comment-field input, .friend-activity-comment-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-send-comment-button.DialogButton.Secondary { width: fit-content !important; min-width: 0 !important; max-width: fit-content !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-send-comment-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:disabled, button.friend-activity-send-comment-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-send-comment-button.DialogButton.Secondary:focus, button.friend-activity-send-comment-button.DialogButton.Secondary:focus-visible, button.friend-activity-send-comment-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; }`}
+              </style>
+              <TextField
+                aria-label={props.t.writeComment}
+                placeholder={props.t.writeComment}
+                value={commentText}
+                onChange={(e: any) => setCommentText(e.target.value)}
+              />
+            </div>
+            {(() => {
+              const SendCommentButton: any = DialogButtonSecondary;
+              return (
+                <SendCommentButton
+                  className="friend-activity-send-comment-button"
+                  onClick={sendComment}
+                  disabled={!commentText.trim() || commentBusy}
+                  style={{
+                    alignSelf: "flex-start",
+                    width: "fit-content",
+                    minWidth: "0",
+                    maxWidth: "fit-content",
+                    height: "40px",
+                    minHeight: "40px",
+                    padding: "10px 12px",
+                    fontFamily: "inherit",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    lineHeight: 1.55,
+                    background: "#1a9fff",
+                    backgroundColor: "#1a9fff",
+                    color: "#ffffff",
+                    opacity: !commentText.trim() || commentBusy ? 0.82 : 1,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "inherit",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      lineHeight: 1.55,
+                    }}
+                  >
+                    {props.t.sendComment}
+                  </span>
+                </SendCommentButton>
+              );
+            })()}
+          </Focusable>
+        </div>
+      ) : null}
+    </Focusable>
+  );
+}
+
+function Content(props: { qam?: boolean } = {}) {
+  const [items, setItems] = useState<FeedItem[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const pendingLoadSnapshot = useRef<{
+    doc: Document;
+    scroller: HTMLElement | null;
+    top: number;
+  } | null>(null);
+  const [apps, setApps] = useState<TagApp[]>([]);
+  const [settings, setSettingsState] = useState<Settings>(currentSettings);
+  const t = STR[resolvedLanguage(settings)] || STR.id;
+  const [status, setStatus] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [statusText, setStatusText] = useState("");
+  const [postingStatus, setPostingStatus] = useState(false);
+  const [tagApp, setTagApp] = useState<string>(
+    currentTagSelection?.appid || "0",
+  );
+  const [selectedTag, setSelectedTag] = useState<TagApp | null>(
+    currentTagSelection,
+  );
+  const tagModalOpen = useRef(false);
+  const [ownerAvatar, setOwnerAvatar] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerProfileUrl, setOwnerProfileUrl] = useState("");
+  const [showSettings, setShowSettings] = useState(false);
+  const [qamColumn, setQamColumn] = useState<QamColumnState>(qamColumnState);
+  const qamMigrated = useRef(false);
+  const mounted = useRef(true);
+  const homeRootRef = useRef<HTMLDivElement | null>(null);
+  const langRef = useRef<Lang>(resolvedLanguage(settings));
+  langRef.current = resolvedLanguage(settings);
+
+  useEffect(() => {
+    const timer = window.setInterval(restorePendingProfile, 350);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    if (showSettings) return;
+    const token = props.qam ? "qam" : "decky";
+    let backendActive = false;
+    let frame = 0;
+    let lastFrame = performance.now();
+    const rootVisible = () => {
+      const root = homeRootRef.current;
+      if (!root || !root.isConnected) return false;
+      const rect = root.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const doc = root.ownerDocument;
+      if (
+        doc.querySelector(
+          ".friend-activity-tag-popup, .friend-activity-image-popup",
+        )
+      ) {
+        return false;
+      }
+      const style = doc.defaultView?.getComputedStyle(root);
+      return style?.display !== "none" && style?.visibility !== "hidden";
+    };
+    const syncVisibility = () => {
+      const visible = rootVisible();
+      analogHomeVisibility.set(token, visible);
+      if (visible !== backendActive) {
+        backendActive = visible;
+        setAnalogScrollActive(token, visible).catch(() => {});
+      }
+      return visible;
+    };
+    const findScroller = () => {
+      const root = homeRootRef.current;
+      if (!root) return null;
+      let node: HTMLElement | null = root.parentElement;
+      while (node) {
+        const style = node.ownerDocument.defaultView?.getComputedStyle(node);
+        if (
+          node.scrollHeight > node.clientHeight + 20 &&
+          (style?.overflowY === "auto" ||
+            style?.overflowY === "scroll" ||
+            style?.overflowY === "overlay")
+        ) {
+          return node;
+        }
+        node = node.parentElement;
+      }
+      return root.ownerDocument.scrollingElement as HTMLElement | null;
+    };
+    const tick = (now: number) => {
+      const dt = Math.min(50, Math.max(0, now - lastFrame));
+      lastFrame = now;
+      if (syncVisibility() && analogStateFresh()) {
+        const left = analogScrollState.leftY;
+        const right = analogScrollState.rightY;
+        const value = Math.abs(left) >= Math.abs(right) ? left : right;
+        const magnitude = Math.abs(value);
+        if (magnitude > 0.18) {
+          const scaled = Math.min(1, (magnitude - 0.18) / 0.82);
+          const speed = 180 + 2200 * Math.pow(scaled, 1.35);
+          const scroller = findScroller();
+          if (scroller) {
+            const before = scroller.scrollTop;
+            scroller.scrollTop += Math.sign(value) * speed * (dt / 1000);
+            const root = homeRootRef.current;
+            if (root) {
+              root.dataset.analogLeftY = String(left);
+              root.dataset.analogRightY = String(right);
+              root.dataset.analogScrollTop = String(scroller.scrollTop);
+              root.dataset.analogScrollDelta = String(scroller.scrollTop - before);
+            }
+          }
+        }
+      }
+      frame = requestAnimationFrame(tick);
+    };
+    syncVisibility();
+    const visibilityTimer = window.setInterval(syncVisibility, 250);
+    frame = requestAnimationFrame(tick);
+    return () => {
+      window.clearInterval(visibilityTimer);
+      cancelAnimationFrame(frame);
+      analogHomeVisibility.set(token, false);
+      if (backendActive) setAnalogScrollActive(token, false).catch(() => {});
+    };
+  }, [props.qam, showSettings]);
+
+  const load = useCallback(async (start: string, append: boolean, depth = 0): Promise<boolean> => {
+    setLoading(true);
+    ensureHiddenView();
+    let result: FeedResult = { ok: false };
+    for (let attempt = 0; attempt < 8; attempt++) {
+      try {
+        result = await getFeed(start, langRef.current);
+      } catch (e) {
+        result = { ok: false, message: String(e) };
+      }
+      if (result.ok) break;
+      await sleep(1500);
+    }
+    if (!mounted.current) return false;
+    setLoading(false);
+    if (!result.ok) {
+      setStatus(result.message || "Feed belum bisa dibaca");
+      return false;
+    }
+    const fresh = result.items || [];
+    if (!fresh.length && result.next && depth < 3) {
+      return load(result.next, append, depth + 1);
+    }
+    setItems((prev) => {
+      if (!append) return fresh;
+      const seen = new Set(prev.map((i) => i.key));
+      return [...prev, ...fresh.filter((i) => !seen.has(i.key))];
+    });
+    setNext(result.next || null);
+    if (result.apps && result.apps.length) setApps(result.apps);
+    if (result.ownerAvatar) setOwnerAvatar(result.ownerAvatar);
+    if (result.ownerName) setOwnerName(result.ownerName);
+    if (result.ownerProfileUrl) setOwnerProfileUrl(result.ownerProfileUrl);
+    setStatus(fresh.length ? "" : (STR[langRef.current] || STR.id).noActivity);
+    return true;
+  }, []);
+
+
+  const captureLoadOlderSnapshot = (event: any) => {
+    try {
+      const element = event.currentTarget as HTMLElement;
+      let scroller: HTMLElement | null = element.parentElement;
+      while (scroller) {
+        const style = window.getComputedStyle(scroller);
+        if (
+          scroller.scrollHeight > scroller.clientHeight &&
+          (style.overflowY === "auto" ||
+            style.overflowY === "scroll" ||
+            style.overflowY === "overlay")
+        ) {
+          break;
+        }
+        scroller = scroller.parentElement;
+      }
+      const button = element.querySelector("button") as HTMLElement | null;
+      pendingLoadSnapshot.current = {
+        doc: element.ownerDocument,
+        scroller,
+        top: (button || element).getBoundingClientRect().top,
+      };
+    } catch (e) {
+      pendingLoadSnapshot.current = null;
+    }
+  };
+
+  const restoreLoadedOlderFocus = useCallback(
+    (
+      snapshot: {
+        doc: Document;
+        scroller: HTMLElement | null;
+        top: number;
+      } | null,
+      beforeCount: number,
+    ) => {
+      const restore = (force = false) => {
+        try {
+          const ownerDocument = snapshot?.doc || document;
+          const cards = (
+            Array.from(
+              ownerDocument.querySelectorAll(".friend-activity-card"),
+            ) as HTMLElement[]
+          ).filter((element) => {
+            const rect = element.getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          });
+          const card = cards[beforeCount] || cards[cards.length - 1];
+          const loadButton = Array.from(
+            ownerDocument.querySelectorAll(
+              ".friend-activity-load-older-button button",
+            ),
+          ).find((element) => {
+            const rect = (element as HTMLElement).getBoundingClientRect();
+            return rect.width > 0 && rect.height > 0;
+          }) as HTMLElement | undefined;
+          const target =
+            cards.length > beforeCount && card
+              ? ((Array.from(
+                  card.querySelectorAll("[aria-label]"),
+                ) as HTMLElement[]).find((element) => {
+                  const rect = element.getBoundingClientRect();
+                  return rect.width > 0 && rect.height > 0;
+                }) || card)
+              : loadButton || card;
+          if (!target) return;
+          if (!force) {
+            const active = ownerDocument.activeElement as HTMLElement | null;
+            const activeRect = active?.getBoundingClientRect();
+            const activeVisible = Boolean(
+              activeRect && activeRect.width > 0 && activeRect.height > 0,
+            );
+            const activeIsLoadButton = Boolean(
+              active?.closest(".friend-activity-load-older-button"),
+            );
+            if (
+              activeVisible &&
+              active !== target &&
+              !activeIsLoadButton &&
+              active?.classList.contains("gpfocus")
+            ) {
+              return;
+            }
+          }
+          focusElement(target, 10);
+          if (snapshot?.scroller?.isConnected) {
+            const anchor = cards.length > beforeCount && card ? card : target;
+            const delta = anchor.getBoundingClientRect().top - snapshot.top;
+            if (Math.abs(delta) > 0.5) snapshot.scroller.scrollTop += delta;
+          }
+        } catch (e) {}
+      };
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => restore(true)),
+      );
+      window.setTimeout(() => restore(true), 150);
+      window.setTimeout(() => restore(false), 450);
+      window.setTimeout(() => restore(false), 900);
+    },
+    [],
+  );
+
+  const loadOlder = async () => {
+    if (!next || loading || loadingOlder) return;
+    const snapshot = pendingLoadSnapshot.current;
+    pendingLoadSnapshot.current = null;
+    const beforeCount = items.length;
+    setLoadingOlder(true);
+    try {
+      await load(next, true);
+    } finally {
+      if (mounted.current) {
+        setLoadingOlder(false);
+        restoreLoadedOlderFocus(snapshot, beforeCount);
+      }
+    }
+  };
+
+  useEffect(() => {
+    mounted.current = true;
+    (async () => {
+      try {
+        const saved = await getSettings();
+        if (saved) {
+          const normalized = normalizeSettings(saved);
+          langRef.current = resolvedLanguage(normalized);
+          setSettingsState(normalized);
+          applyQamTab(normalized);
+        }
+      } catch (e) {}
+      load("", false);
+    })();
+    const onSettings = (event: any) => {
+      const saved = event.detail as Settings;
+      if (saved) {
+        const normalized = normalizeSettings(saved);
+        langRef.current = resolvedLanguage(normalized);
+        setSettingsState(normalized);
+      }
+    };
+    const onToggleSettings = () => {
+      setShowSettings((value) => !value);
+    };
+    const onTagSelection = (event: any) => {
+      const app = (event.detail || null) as TagApp | null;
+      setSelectedTag(app);
+      setTagApp(app?.appid || "0");
+      setTagLogoFailedApp("");
+    };
+    window.addEventListener("friend-activity-settings", onSettings);
+    window.addEventListener("friend-activity-toggle-settings", onToggleSettings);
+    window.addEventListener("friend-activity-tag-selection", onTagSelection);
+    return () => {
+      mounted.current = false;
+      window.removeEventListener("friend-activity-settings", onSettings);
+      window.removeEventListener(
+        "friend-activity-toggle-settings",
+        onToggleSettings,
+      );
+      window.removeEventListener(
+        "friend-activity-tag-selection",
+        onTagSelection,
+      );
+    };
+  }, [load]);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("friend-activity-settings-open", {
+        detail: { open: showSettings, variant: props.qam ? "qam" : "decky" },
+      }),
+    );
+  }, [showSettings, props.qam]);
+
+  useEffect(() => {
+    const onQamColumn = (event: any) => {
+      if (event.detail && Array.isArray(event.detail.tabs)) {
+        setQamColumn(event.detail);
+      }
+    };
+    window.addEventListener("friend-activity-qam-column", onQamColumn);
+    return () =>
+      window.removeEventListener("friend-activity-qam-column", onQamColumn);
+  }, []);
+
+  const updateSettings = async (inputSettings: Settings) => {
+    const nextSettings = normalizeSettings(inputSettings);
+    const langChanged =
+      resolvedLanguage(nextSettings) !== resolvedLanguage(settings);
+    setSettingsState(nextSettings);
+    langRef.current = resolvedLanguage(nextSettings);
+    applyQamTab(nextSettings);
+    window.dispatchEvent(
+      new CustomEvent("friend-activity-settings", { detail: nextSettings }),
+    );
+    try {
+      const saved = await setSettings(nextSettings);
+      if (saved) {
+        const normalized = normalizeSettings(saved);
+        setSettingsState(normalized);
+        langRef.current = resolvedLanguage(normalized);
+        applyQamTab(normalized);
+        window.dispatchEvent(
+          new CustomEvent("friend-activity-settings", { detail: normalized }),
+        );
+      }
+    } catch (e) {}
+    if (langChanged) load("", false);
+  };
+
+  useEffect(() => {
+    if (
+      qamMigrated.current ||
+      !settings.qamTab ||
+      !isLegacyQamPosition(settings.qamPosition) ||
+      !qamColumn.tabs.length ||
+      qamColumn.ownIndex < 0
+    ) {
+      return;
+    }
+    qamMigrated.current = true;
+    updateSettings({
+      ...settings,
+      qamPosition: qamPositionAt(qamColumn.tabs, qamColumn.ownIndex),
+    });
+  }, [qamColumn, settings]);
+
+  const onAction = useCallback(
+    async (
+      action: any,
+      label: string,
+      successMessage?: string | null,
+      quietFailure?: boolean,
+    ): Promise<ActionResult> => {
+      ensureHiddenView();
+      const strings = STR[langRef.current] || STR.id;
+      try {
+        const result = await doAction(action);
+        if (result.ok) {
+          if (successMessage !== null) {
+            setStatus(successMessage || `${label} ${strings.sent}`);
+          }
+          return result;
+        }
+        if (!quietFailure) {
+          setStatus(result.message || `${label} ${strings.failed}`);
+        }
+        return result;
+      } catch (e) {
+        if (!quietFailure) {
+          setStatus(`${label} ${strings.failed}, ${String(e)}`);
+        }
+        return { ok: false, message: String(e) };
+      }
+    },
+    [],
+  );
+
+  const postStatus = async () => {
+    const text = statusText.trim();
+    if (!text || postingStatus) return;
+    setPostingStatus(true);
+    try {
+      const result = await onAction(
+        {
+          kind: "status",
+          text,
+          appid: tagApp,
+          language: resolvedLanguage(settings),
+        },
+        t.status,
+        null,
+      );
+      if (!result.ok) return;
+      setStatusText("");
+      publishTagSelection(null);
+      if (result.item) {
+        const posted = result.item;
+        setItems((prev) => [
+          posted,
+          ...prev.filter(
+            (item) =>
+              item.key !== posted.key &&
+              (!posted.thread || item.thread !== posted.thread),
+          ),
+        ]);
+        setStatus("");
+      } else {
+        setStatus(t.statusPendingFeed);
+        load("", false);
+      }
+    } finally {
+      if (mounted.current) setPostingStatus(false);
+    }
+  };
+
+  const deleteStatus = async (item: FeedItem): Promise<ActionResult> => {
+    if (!item.deleteStatus) {
+      return { ok: false, message: t.deleteStatusFailed };
+    }
+    const result = await onAction(
+      {
+        kind: "delete_status",
+        postid: item.deleteStatus.postid,
+        url: item.deleteStatus.url,
+      },
+      t.deleteStatus,
+      null,
+      true,
+    );
+    if (result.ok) {
+      setItems((prev) =>
+        prev.filter(
+          (candidate) =>
+            candidate.key !== item.key &&
+            candidate.deleteStatus?.postid !== item.deleteStatus?.postid,
+        ),
+      );
+      setStatus("");
+    }
+    return result;
+  };
+
+  const openTagMenu = (event?: any) => {
+    if (
+      tagModalOpen.current &&
+      document.querySelector(".friend-activity-tag-popup")
+    ) {
+      return;
+    }
+    tagModalOpen.current = true;
+    let modal: any = null;
+    const close = () => {
+      tagModalOpen.current = false;
+      if (modal) modal.Close();
+    };
+    modal = showModal(
+      <TagSearchModal
+        apps={apps}
+        selectedAppid={tagApp}
+        language={resolvedLanguage(settings)}
+        t={t}
+        onSelect={(app) => {
+          publishTagSelection(app);
+        }}
+        onClose={close}
+      />,
+      undefined,
+      {
+        strTitle: t.tagGame,
+        fnOnClose: () => {
+          tagModalOpen.current = false;
+        },
+      },
+    );
+  };
+
+  const qamTabs = qamColumn.tabs.length ? qamColumn.tabs : fallbackQamColumn();
+  const qamOwnIndex = qamPositionIndex(
+    qamTabs,
+    settings.qamPosition,
+    qamColumn.ownIndex,
+  );
+  const moveQamTab = (index: number) => {
+    const nextIndex = Math.max(0, Math.min(qamTabs.length, index));
+    if (nextIndex === qamOwnIndex) return;
+    updateSettings({
+      ...settings,
+      qamPosition: qamPositionAt(qamTabs, nextIndex),
+    });
+  };
+  const qamTabName = (tab: QamTabInfo) => {
+    const known: Record<number, string> = {
+      0: t.tabNotifications,
+      1: t.tabRemotePlay,
+      2: t.tabVoiceChat,
+      3: t.tabFriends,
+      4: t.tabQuickSettings,
+      5: t.tabPerformance,
+      6: t.tabHelp,
+      7: t.tabSoundtracks,
+      999: "Decky",
+      4474965: "DeckyHub",
+      5198407: "ORIGAMI",
+    };
+    return known[tab.key] || tab.title || t.tabPlugin;
+  };
+  const qamRowStyle = {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    boxSizing: "border-box" as const,
+    width: "100%",
+    minHeight: "38px",
+    padding: "6px 8px 6px 12px",
+    borderRadius: "7px",
+    background: "rgba(255,255,255,0.055)",
+    boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+    color: "rgba(255,255,255,0.82)",
+    fontSize: "13px",
+    lineHeight: "18px",
+  };
+  const renderQamRow = (tab: QamTabInfo, number: number) => (
+    <div key={tab.key} style={qamRowStyle}>
+      <span
+        style={{
+          width: "18px",
+          flexShrink: 0,
+          color: "rgba(255,255,255,0.48)",
+          fontSize: "12px",
+        }}
+      >
+        {number}
+      </span>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap" as const,
+        }}
+      >
+        {qamTabName(tab)}
+      </span>
+    </div>
+  );
+
+  if (showSettings) {
+    return (
+      <Focusable
+        className={
+          props.qam
+            ? "friend-activity-settings-qam"
+            : "friend-activity-settings-decky"
+        }
+        flow-children="column"
+        noFocusRing
+        onCancel={() => setShowSettings(false)}
+        style={{
+          width: "100%",
+          marginTop: props.qam ? "0" : "-16px",
+        }}
+      >
+        <PanelSection>
+          <PanelSectionRow>
+            <Focusable
+              className="friend-activity-language-row"
+              flow-children="row"
+              noFocusRing
+              {...({
+                onMoveUp: (_event: any, node: any) =>
+                  focusFriendElement(
+                    ".friend-activity-settings-gear",
+                    9,
+                    node,
+                  ),
+              } as any)}
+              style={{ width: "100%" }}
+            >
+              <style>
+                {`.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }`}
+              </style>
+              {(() => {
+                const LanguageDropdown: any = DropdownItem;
+                return (
+                  <LanguageDropdown
+                    label={
+                      <span style={{ fontSize: "13px", lineHeight: "18px" }}>
+                        {t.language}
+                      </span>
+                    }
+                    childrenContainerWidth="min"
+                    rgOptions={[
+                      { data: "system", label: t.systemLanguage },
+                      { data: "id", label: "Indonesia" },
+                      { data: "en", label: "English" },
+                    ]}
+                    selectedOption={settings.language}
+                    renderButtonValue={(element: any) => (
+                      <span
+                        style={{
+                          display: "block",
+                          minWidth: "0",
+                          textAlign: "left",
+                        }}
+                      >
+                        {element}
+                      </span>
+                    )}
+                    onMoveUp={(_event: any, node: any) =>
+                      focusFriendElement(
+                        ".friend-activity-settings-gear",
+                        9,
+                        node,
+                      )
+                    }
+                    onChange={(opt: any) =>
+                      updateSettings({
+                        ...settings,
+                        language: opt.data as LanguageSetting,
+                      })
+                    }
+                  />
+                );
+              })()}
+            </Focusable>
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <ToggleField
+              label={
+                <span style={{ fontSize: "13px", lineHeight: "18px" }}>
+                  {t.qamTab}
+                </span>
+              }
+              checked={settings.qamTab}
+              onChange={(value: boolean) =>
+                updateSettings({ ...settings, qamTab: value })
+              }
+            />
+          </PanelSectionRow>
+          {settings.qamTab ? (
+            <PanelSectionRow>
+              <Focusable
+                flow-children="column"
+                noFocusRing
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
+                  width: "100%",
+                  padding: "8px 0 2px",
+                }}
+              >
+                <div
+                  style={{
+                    padding: "0 0 4px",
+                    fontSize: "13px",
+                    lineHeight: "18px",
+                    color: "rgba(255,255,255,0.92)",
+                  }}
+                >
+                  {t.qamPosition}
+                </div>
+                {qamTabs
+                  .slice(0, qamOwnIndex)
+                  .map((tab, index) => renderQamRow(tab, index + 1))}
+                <Focusable
+                  flow-children="row"
+                  noFocusRing
+                  style={{
+                    ...qamRowStyle,
+                    background: "rgba(88,166,255,0.20)",
+                    boxShadow:
+                      "inset 0 0 0 1px rgba(88,166,255,0.72)",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: "18px",
+                      flexShrink: 0,
+                      color: "#9ecbff",
+                      fontSize: "12px",
+                    }}
+                  >
+                    {qamOwnIndex + 1}
+                  </span>
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Friend Activity
+                  </span>
+                  {(() => {
+                    const MoveButton: any = DialogButtonSecondary;
+                    const moveStyle = {
+                      width: "34px",
+                      minWidth: "34px",
+                      height: "28px",
+                      minHeight: "28px",
+                      padding: "6px 0",
+                      flexShrink: 0,
+                    };
+                    return (
+                      <>
+                        <MoveButton
+                          aria-label={t.moveUp}
+                          title={t.moveUp}
+                          disabled={qamOwnIndex === 0}
+                          onClick={() => moveQamTab(qamOwnIndex - 1)}
+                          style={moveStyle}
+                        >
+                          <FaChevronUp
+                            size={13}
+                            style={{ display: "block", margin: "0 auto" }}
+                          />
+                        </MoveButton>
+                        <MoveButton
+                          aria-label={t.moveDown}
+                          title={t.moveDown}
+                          disabled={qamOwnIndex === qamTabs.length}
+                          onClick={() => moveQamTab(qamOwnIndex + 1)}
+                          style={moveStyle}
+                        >
+                          <FaChevronDown
+                            size={13}
+                            style={{ display: "block", margin: "0 auto" }}
+                          />
+                        </MoveButton>
+                      </>
+                    );
+                  })()}
+                </Focusable>
+                {qamTabs
+                  .slice(qamOwnIndex)
+                  .map((tab, index) =>
+                    renderQamRow(tab, qamOwnIndex + index + 2),
+                  )}
+                <Focusable
+                  flow-children="row"
+                  noFocusRing
+                  style={{
+                    display: "flex",
+                    gap: "8px",
+                    width: "100%",
+                    paddingTop: "4px",
+                  }}
+                >
+                  {(() => {
+                    const EdgeButton: any = DialogButtonSecondary;
+                    const edgeStyle = {
+                      flex: "1 1 0",
+                      width: "calc(50% - 4px)",
+                      minWidth: 0,
+                      height: "40px",
+                      minHeight: "40px",
+                      padding: "10px 8px",
+                      fontFamily: "inherit",
+                      fontSize: "13px",
+                      fontWeight: 400,
+                      lineHeight: 1.55,
+                    };
+                    return (
+                      <>
+                        <EdgeButton
+                          disabled={qamOwnIndex === 0}
+                          onClick={() => moveQamTab(0)}
+                          style={edgeStyle}
+                        >
+                          {t.toTop}
+                        </EdgeButton>
+                        <EdgeButton
+                          disabled={qamOwnIndex === qamTabs.length}
+                          onClick={() => moveQamTab(qamTabs.length)}
+                          style={edgeStyle}
+                        >
+                          {t.toBottom}
+                        </EdgeButton>
+                      </>
+                    );
+                  })()}
+                </Focusable>
+              </Focusable>
+            </PanelSectionRow>
+          ) : null}
+          <PanelSectionRow>
+            <div
+              style={{
+                width: "100%",
+                padding: "8px 0 2px",
+                textAlign: "center",
+                fontSize: "12px",
+                lineHeight: "16px",
+                color: "rgba(255,255,255,0.55)",
+              }}
+            >
+              Friend Activity v{PLUGIN_VERSION}
+            </div>
+          </PanelSectionRow>
+        </PanelSection>
+      </Focusable>
+    );
+  }
+
+  return (
+    <div
+      ref={homeRootRef}
+      className={
+        props.qam
+          ? "friend-activity-home friend-activity-home-qam"
+          : "friend-activity-home friend-activity-home-decky"
+      }
+      style={{ width: "100%" }}
+    >
+    <PanelSection>
+      <PanelSectionRow>
+        <Focusable
+          flow-children="column"
+          noFocusRing
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "8px",
+            boxSizing: "border-box",
+            width: "100%",
+            margin: props.qam ? "11px 0 12px" : "-7px 0 12px",
+            padding: "10px",
+            borderRadius: "12px",
+            background: "rgba(255,255,255,0.055)",
+            boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+          }}
+        >
+          <Focusable
+            flow-children="row"
+            noFocusRing
+            {...({
+              onMoveUp: (_event: any, node: any) =>
+                focusFriendElement(".friend-activity-settings-gear", 9, node),
+            } as any)}
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "flex-start",
+              width: "100%",
+            }}
+          >
+            <ProfileLink
+              url={ownerProfileUrl}
+              name={ownerName || "Steam"}
+              openProfileText={t.openProfile}
+              style={{
+                display: "inline-flex",
+                padding: "2px",
+                margin: "-2px",
+                flexShrink: 0,
+              }}
+            >
+              <Avatar src={ownerAvatar} name={ownerName || "?"} size={40} />
+            </ProfileLink>
+            <div
+              className="friend-activity-status-field"
+              style={{ flex: 1, minWidth: 0 }}
+            >
+              <style>
+                {`.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } button.friend-activity-post-button.DialogButton.Secondary { box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important; font-family: inherit !important; font-size: 13px !important; font-weight: 700 !important; line-height: 1.55 !important; background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32) !important; } button.friend-activity-post-button.DialogButton.Secondary span { font-weight: 700 !important; color: #ffffff !important; } button.friend-activity-post-button.DialogButton.Secondary:disabled, button.friend-activity-post-button.DialogButton.Secondary.Disabled { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; opacity: 0.82 !important; } button.friend-activity-post-button.DialogButton.Secondary:focus, button.friend-activity-post-button.DialogButton.Secondary:focus-visible, button.friend-activity-post-button.DialogButton.Secondary.gpfocus { background: #1a9fff !important; background-color: #1a9fff !important; color: #ffffff !important; box-shadow: 0 0 0 2px #ffffff, 0 0 12px rgba(26,159,255,0.55) !important; } button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }`}
+              </style>
+              {(() => {
+                const StatusField: any = TextField;
+                return (
+                  <StatusField
+                    placeholder={t.postPlaceholder}
+                    value={statusText}
+                    onChange={(e: any) => setStatusText(e.target.value)}
+                    onMoveUp={(_event: any, node: any) =>
+                      focusFriendElement(
+                        ".friend-activity-settings-gear",
+                        9,
+                        node,
+                      )
+                    }
+                  />
+                );
+              })()}
+            </div>
+          </Focusable>
+          <Focusable
+            flow-children="row"
+            noFocusRing
+            style={{
+              display: "flex",
+              gap: "10px",
+              alignItems: "center",
+              width: "100%",
+            }}
+          >
+            <div style={{ width: "40px", flexShrink: 0 }} />
+            {(() => {
+              const PostButton: any = DialogButtonSecondary;
+              return (
+                <PostButton
+                  className="friend-activity-post-button"
+                  onClick={postStatus}
+                  disabled={!statusText.trim() || postingStatus}
+                  style={{
+                    width: "82px",
+                    minWidth: "82px",
+                    height: "36px",
+                    minHeight: "36px",
+                    maxHeight: "36px",
+                    boxSizing: "border-box",
+                    padding: "0 12px",
+                    flexShrink: 0,
+                    fontFamily: "inherit",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    lineHeight: 1.55,
+                    background: "#1a9fff",
+                    backgroundColor: "#1a9fff",
+                    color: "#ffffff",
+                    boxShadow:
+                      "inset 0 0 0 1px rgba(255,255,255,0.28), 0 0 10px rgba(26,159,255,0.32)",
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "inherit",
+                      fontSize: "13px",
+                      fontWeight: 700,
+                      lineHeight: 1.55,
+                      color: "#ffffff",
+                    }}
+                  >
+                    {t.post}
+                  </span>
+                </PostButton>
+              );
+            })()}
+            {(() => {
+              const selectedApp =
+                selectedTag && selectedTag.appid === tagApp
+                  ? selectedTag
+                  : apps.find((app) => app.appid === tagApp);
+              const showLogo = Boolean(selectedApp);
+              return (
+                <IconAction
+                  label={
+                    selectedApp
+                      ? `${t.selectedTag}: ${selectedApp.name}`
+                      : t.addTag
+                  }
+                  onClick={openTagMenu}
+                  active={Boolean(selectedApp)}
+                  compact
+                  image={showLogo}
+                  className={showLogo ? "friend-activity-tag-logo" : undefined}
+                >
+                  {selectedApp ? (
+                    <SquareGameLogo
+                      appid={selectedApp.appid}
+                      iconUrl={selectedApp.iconUrl}
+                      name={selectedApp.name}
+                      size={36}
+                      radius={18}
+                    />
+                  ) : (
+                    <FaTag size={15} />
+                  )}
+                </IconAction>
+              );
+            })()}
+            <IconAction
+              label={t.refresh}
+              onClick={() => load("", false)}
+              disabled={loading}
+              compact
+            >
+              <FaSyncAlt size={15} />
+            </IconAction>
+          </Focusable>
+        </Focusable>
+      </PanelSectionRow>
+      {loading && !items.length ? (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", opacity: 0.85 }}>{t.loading}</div>
+        </PanelSectionRow>
+      ) : null}
+      {status ? (
+        <PanelSectionRow>
+          <div style={{ fontSize: "12px", opacity: 0.85 }}>{status}</div>
+        </PanelSectionRow>
+      ) : null}
+      {items.map((item) => (
+        <PanelSectionRow key={item.key}>
+          <Card item={item} t={t} ownerName={ownerName} onAction={onAction} onDeleteStatus={deleteStatus} />
+        </PanelSectionRow>
+      ))}
+      {next ? (
+        <PanelSectionRow>
+          <div
+            className="friend-activity-load-older-button"
+            onClickCapture={captureLoadOlderSnapshot}
+            style={{ width: "100%" }}
+          >
+            <style>
+              {`@keyframes friend-activity-load-older-spin { to { transform: rotate(360deg); } } .friend-activity-load-older-spinner { width: 14px; height: 14px; box-sizing: border-box; border-radius: 50%; border: 2px solid rgba(127,127,127,0.38); border-top-color: currentColor; animation: friend-activity-load-older-spin 0.75s linear infinite; flex: 0 0 auto; }`}
+            </style>
+            <ButtonItem layout="below" onClick={loadOlder}>
+              <span
+                aria-label={loadingOlder ? t.loadingOlder : t.loadOlder}
+                aria-busy={loadingOlder}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "9px",
+                  minHeight: "20px",
+                }}
+              >
+                {loadingOlder ? (
+                  <span
+                    className="friend-activity-load-older-spinner"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span>{t.loadOlder}</span>
+              </span>
+            </ButtonItem>
+          </div>
+        </PanelSectionRow>
+      ) : null}
+    </PanelSection>
+    </div>
+  );
+}
+
+export default definePlugin(() => {
+  ensureHiddenView();
+  installAnalogInputPatch();
+  const onAnalog = (payload: any) => updateAnalogScrollState(payload);
+  addEventListener("friend-activity-analog", onAnalog);
+  const onAnalogTest = (event: any) => {
+    const detail = event?.detail || {};
+    updateAnalogScrollState(detail, Number(detail.holdMs) || 0);
+  };
+  window.addEventListener("friend-activity-analog-test", onAnalogTest);
+  getSettings()
+    .then((saved) => {
+      if (saved) applyQamTab(saved);
+    })
+    .catch(() => applyQamTab(currentSettings));
+  let qamRefreshTicks = 0;
+  const qamRefreshTimer = window.setInterval(() => {
+    qamRefreshTicks += 1;
+    refreshMountedQamEntries();
+    window.dispatchEvent(new CustomEvent("friend-activity-qam-placement"));
+    if (qamRefreshTicks >= 30) window.clearInterval(qamRefreshTimer);
+  }, 2000);
+  return {
+    name: "Friend Activity",
+    titleView: <HeaderTitle variant="decky" />,
+    content: <Content key={PLUGIN_VERSION} />,
+    icon: <FaUsers />,
+    onDismount() {
+      window.clearInterval(qamRefreshTimer);
+      try {
+        (tabsHook as any).removeById(QAM_TAB_ID);
+      } catch (e) {}
+      removeQamOrderPatch();
+      removeEventListener("friend-activity-analog", onAnalog);
+      window.removeEventListener("friend-activity-analog-test", onAnalogTest);
+      removeAnalogInputPatch();
+      setAnalogScrollActive("qam", false).catch(() => {});
+      setAnalogScrollActive("decky", false).catch(() => {});
+      destroyHiddenView();
+    },
+  };
+});
