@@ -31,6 +31,12 @@ type VoteAction = {
   voted: boolean;
 };
 
+type SteamEmoticon = {
+  alt: string;
+  title?: string;
+  src: string;
+};
+
 type FeedComment = {
   id?: string;
   author: string;
@@ -38,6 +44,7 @@ type FeedComment = {
   profileUrl?: string;
   time: string;
   text: string;
+  emoticons?: SteamEmoticon[];
   deleteComment?: { thread: string; id: string } | null;
 };
 
@@ -93,6 +100,7 @@ type FeedItem = {
   } | null;
   body: string;
   links?: BodyLink[];
+  emoticons?: SteamEmoticon[];
   images: string[];
   imageKinds?: string[];
   imageAppids?: string[];
@@ -156,7 +164,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.3";
+const PLUGIN_VERSION = "1.2.4";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -2357,6 +2365,102 @@ function trimRawUrl(value: string) {
   return url;
 }
 
+function safeSteamEmoticon(emoticon: SteamEmoticon) {
+  const alt = (emoticon.alt || "").trim();
+  const match = alt.match(/^:([A-Za-z0-9_]{1,64}):$/);
+  if (!match) return null;
+  try {
+    const url = new URL(emoticon.src);
+    const host = url.hostname.toLowerCase();
+    const officialHost =
+      host === "steamstatic.com" ||
+      host.endsWith(".steamstatic.com") ||
+      host === "akamaihd.net" ||
+      host.endsWith(".akamaihd.net");
+    if (
+      url.protocol !== "https:" ||
+      url.username ||
+      url.password ||
+      !officialHost ||
+      url.pathname.replace(/\/$/, "") !== `/economy/emoticon/${match[1]}`
+    ) {
+      return null;
+    }
+    return {
+      alt,
+      title: (emoticon.title || alt).trim() || alt,
+      src: url.toString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function validEmoticons(emoticons?: SteamEmoticon[]) {
+  const seen = new Set<string>();
+  return (emoticons || [])
+    .map(safeSteamEmoticon)
+    .filter((emoticon): emoticon is NonNullable<typeof emoticon> => {
+      if (!emoticon || seen.has(emoticon.alt)) return false;
+      seen.add(emoticon.alt);
+      return true;
+    })
+    .sort((a, b) => b.alt.length - a.alt.length);
+}
+
+function SteamEmoticonImage(props: { emoticon: SteamEmoticon }) {
+  const emoticon = safeSteamEmoticon(props.emoticon);
+  if (!emoticon) return <>{props.emoticon.alt}</>;
+  return (
+    <img
+      className="friend-activity-steam-emoticon"
+      src={emoticon.src}
+      alt={emoticon.alt}
+      title={emoticon.title}
+      aria-label={emoticon.title}
+      style={{
+        display: "inline-block",
+        width: "18px",
+        height: "18px",
+        objectFit: "contain",
+        verticalAlign: "text-bottom",
+        margin: "0 1px",
+      }}
+    />
+  );
+}
+
+function renderEmoticonText(text: string, emoticons?: SteamEmoticon[]) {
+  const valid = validEmoticons(emoticons);
+  if (!text || !valid.length) return text;
+  const nodes: any[] = [];
+  let rest = text;
+  let key = 0;
+  while (rest) {
+    let best: { index: number; emoticon: (typeof valid)[number] } | null = null;
+    for (const emoticon of valid) {
+      const index = rest.indexOf(emoticon.alt);
+      if (index >= 0 && (!best || index < best.index)) {
+        best = { index, emoticon };
+      }
+    }
+    if (!best) {
+      nodes.push(rest);
+      break;
+    }
+    if (best.index > 0) nodes.push(rest.slice(0, best.index));
+    nodes.push(
+      <SteamEmoticonImage
+        key={`emoticon-${key}-${best.emoticon.alt}`}
+        emoticon={best.emoticon}
+      />,
+    );
+    rest = rest.slice(best.index + best.emoticon.alt.length);
+    key++;
+  }
+  return nodes;
+}
+
 function renderRichText(
   text: string,
   games: GameRef[] | undefined,
@@ -2365,6 +2469,7 @@ function renderRichText(
   openLinkText: string,
   truncated = false,
   rawLinks = true,
+  emoticons?: SteamEmoticon[],
 ) {
   const gameRefs = (games || [])
     .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
@@ -2373,6 +2478,7 @@ function renderRichText(
     .map((link) => ({ text: link.text.trim(), url: safeExternalUrl(link.url) }))
     .filter((link) => link.text && link.url)
     .sort((a, b) => b.text.length - a.text.length);
+  const steamEmoticons = validEmoticons(emoticons);
   if (!text) return text;
 
   const nodes: any[] = [];
@@ -2407,6 +2513,21 @@ function renderRichText(
         best = candidate;
       }
     };
+
+    for (const emoticon of steamEmoticons) {
+      const index = rest.indexOf(emoticon.alt);
+      consider({
+        index,
+        length: emoticon.alt.length,
+        priority: 4,
+        node: (
+          <SteamEmoticonImage
+            key={`emoticon-${key}-${emoticon.alt}`}
+            emoticon={emoticon}
+          />
+        ),
+      });
+    }
 
     for (const link of bodyLinks) {
       if (usedLinks.has(link)) continue;
@@ -2489,8 +2610,10 @@ function textHasRichLink(
   text: string,
   games: GameRef[] | undefined,
   links: BodyLink[] | undefined,
+  emoticons?: SteamEmoticon[],
 ) {
   return (
+    validEmoticons(emoticons).some((emoticon) => text.includes(emoticon.alt)) ||
     textHasGameLink(text, games) ||
     (links || []).some(
       (link) => link.text.trim() && text.includes(link.text.trim()),
@@ -3029,7 +3152,7 @@ function Card(props: {
       : bodyText;
   const games = (item.games || []).filter((game) => /^\d+$/.test(game.appid));
   const headerHasGame = textHasGameLink(activity, games);
-  const bodyHasRichLink = textHasRichLink(visibleBody, games, item.links);
+  const bodyHasLink = textHasRichLink(visibleBody, games, item.links);
   const visibleParagraphs = paragraphs(visibleBody);
   const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}\n${item.publishedItem?.gameName || ""}`;
   const hiddenGames = games.filter(
@@ -3429,7 +3552,7 @@ function Card(props: {
       ) : null}
       {!daily.length && visibleBody ? (
         <>
-          {bodyHasRichLink ? (
+          {bodyHasLink ? (
             <div style={{ marginTop: "10px", padding: "4px" }}>
               <BodyParagraphs
                 parts={visibleParagraphs}
@@ -3443,6 +3566,8 @@ function Card(props: {
                     longBody &&
                       !expanded &&
                       i === visibleParagraphs.length - 1,
+                    true,
+                    item.emoticons,
                   )
                 }
               />
@@ -3454,7 +3579,9 @@ function Card(props: {
             >
               <BodyParagraphs
                 parts={visibleParagraphs}
-                renderPart={(part) => part}
+                renderPart={(part) =>
+                  renderEmoticonText(part, item.emoticons)
+                }
               />
             </NavBlock>
           )}
@@ -3654,7 +3781,7 @@ function Card(props: {
                       marginTop: "2px",
                     }}
                   >
-                    {c.text}
+                    {renderEmoticonText(c.text, c.emoticons)}
                   </div>
                 </NavBlock>
               </div>

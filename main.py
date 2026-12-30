@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import decky
 
-PLUGIN_VERSION = "1.2.1"
+PLUGIN_VERSION = "1.2.4"
 
 
 def _load_updater_module():
@@ -328,7 +328,67 @@ def has_ancestor_class(node, names):
     return False
 
 
-def node_text(node, skip_classes=()):
+EMOTICON_ALT_RE = re.compile(r"^:([A-Za-z0-9_]{1,64}):$")
+EMOTICON_HOSTS = ("steamstatic.com", "akamaihd.net")
+
+
+def safe_emoticon(node):
+    """Ambil emoticon Steam resmi saja, bukan gambar HTML umum."""
+    if node is None or node.tag != "img" or not node.has_class("emoticon"):
+        return None
+    alt = clean_space(node.attrs.get("alt", ""), 80)
+    title = clean_space(node.attrs.get("title", ""), 120)
+    match = EMOTICON_ALT_RE.fullmatch(alt)
+    if not match:
+        return None
+    name = match.group(1)
+    src = html_lib.unescape(node.attrs.get("src", "")).strip()
+    if src.startswith("//"):
+        src = "https:" + src
+    elif src.startswith("http://"):
+        src = "https://" + src[len("http://"):]
+    if not src or len(src) > 512 or re.search(r"[\s\x00-\x1f\x7f]", src):
+        return None
+    parsed = urlparse(src)
+    host = parsed.hostname or ""
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or not any(host == item or host.endswith("." + item) for item in EMOTICON_HOSTS)
+        or parsed.path.rstrip("/") != f"/economy/emoticon/{name}"
+    ):
+        return None
+    return {
+        "alt": alt,
+        "title": title or alt,
+        "src": parsed._replace(fragment="").geturl(),
+    }
+
+
+def normalize_text_lines(text, preserve_blank_lines=False):
+    lines = [
+        re.sub(r"[ \t]+", " ", line).strip()
+        for line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    ]
+    if not preserve_blank_lines:
+        return "\n".join(line for line in lines if line).strip()
+    output = []
+    blank_pending = False
+    for line in lines:
+        if line:
+            if output and blank_pending:
+                output.append("")
+            output.append(line)
+            blank_pending = False
+        elif output:
+            blank_pending = True
+    return "\n".join(output).strip()
+
+
+def node_text(node, skip_classes=(), preserve_blank_lines=False, emoticons=None):
+    if node is None:
+        return ""
     parts = []
 
     def rec(n):
@@ -342,16 +402,27 @@ def node_text(node, skip_classes=()):
         if n.tag == "br":
             parts.append("\n")
             return
+        if n.tag == "img" and n.has_class("emoticon"):
+            emoticon = safe_emoticon(n)
+            alt = clean_space(n.attrs.get("alt", ""), 80)
+            if emoticon:
+                parts.append(emoticon["alt"])
+                if emoticons is not None and emoticon not in emoticons:
+                    emoticons.append(emoticon)
+            elif EMOTICON_ALT_RE.fullmatch(alt):
+                parts.append(alt)
+            return
         for child in n.children:
             rec(child)
-        if n.tag in ("div", "p", "li"):
+        if n.tag == "p" and preserve_blank_lines:
+            parts.append("\n\n")
+        elif n.tag in ("div", "p", "li"):
             parts.append("\n")
 
     rec(node)
     text = "".join(parts)
     text = html_lib.unescape(text).replace("\xa0", " ")
-    lines = [re.sub(r"[ \t]+", " ", line).strip() for line in text.split("\n")]
-    return "\n".join(line for line in lines if line).strip()
+    return normalize_text_lines(text, preserve_blank_lines)
 
 
 def safe_image(url):
@@ -503,7 +574,7 @@ def parse_body_links(body_nodes):
         for link in find_all(holder, by_tag("a")):
             if has_ancestor_class(link, BODY_LINK_EXCLUSIONS):
                 continue
-            text = clean_space(node_text(link))[:500]
+            text = node_text(link, preserve_blank_lines=True)[:500]
             url = safe_body_link(link.attrs.get("href", ""))
             if not text or not url:
                 continue
@@ -748,8 +819,15 @@ def parse_published_item(block, headline):
             flags=re.I,
         )
     creator_url = find_profile_url(author_node, creator) if author_node else ""
+    description_emoticons = []
     description = (
-        node_text(description_node)[:3000] if description_node else ""
+        node_text(
+            description_node,
+            preserve_blank_lines=True,
+            emoticons=description_emoticons,
+        )[:3000]
+        if description_node
+        else ""
     )
     appid = str(box.attrs.get("data-appid") or "")
     if not appid.isdigit():
@@ -783,6 +861,7 @@ def parse_published_item(block, headline):
         "favorite": favorite,
         "title": title,
         "description": description,
+        "emoticons": description_emoticons,
         "typeText": type_text,
         "creator": creator,
         "creatorUrl": creator_url,
@@ -904,6 +983,16 @@ def parse_comments(block):
                 }
                 comment_id = comment_id or delete_match.group(2)
                 break
+        comment_emoticons = []
+        comment_text = (
+            node_text(
+                text_node,
+                preserve_blank_lines=True,
+                emoticons=comment_emoticons,
+            )[:1000]
+            if text_node
+            else ""
+        )
         comments.append(
             {
                 "id": comment_id,
@@ -912,7 +1001,8 @@ def parse_comments(block):
                 "profileUrl": find_profile_url(author_node, comment_author)
                 or find_profile_url(avatar_node, comment_author),
                 "time": time_text,
-                "text": node_text(text_node)[:1000] if text_node else "",
+                "text": comment_text,
+                "emoticons": comment_emoticons,
                 "deleteComment": delete_comment,
             }
         )
@@ -952,23 +1042,31 @@ def is_generic_voters_text(text):
 
 
 def clean_group_announcement_body(body):
-    """Buang ekor jumlah suka Steam yang ikut terbaca sebagai caption."""
-    lines = [line.strip() for line in (body or "").splitlines() if line.strip()]
+    """Buang ekor jumlah suka Steam tanpa meratakan paragraf caption."""
+    lines = [line.strip() for line in (body or "").splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
     while lines:
         last = lines[-1]
         if is_generic_voters_text(last):
             lines.pop()
+            while lines and not lines[-1]:
+                lines.pop()
             continue
+        previous = len(lines) - 2
+        while previous >= 0 and not lines[previous]:
+            previous -= 1
         if (
-            len(lines) >= 2
-            and re.fullmatch(r"[0-9][0-9.,]*", lines[-2])
+            previous >= 0
+            and re.fullmatch(r"[0-9][0-9.,]*", lines[previous])
             and re.fullmatch(r"(?:suka|like|likes)\.?", last, re.I)
         ):
-            lines.pop()
-            lines.pop()
+            del lines[previous:]
+            while lines and not lines[-1]:
+                lines.pop()
             continue
         break
-    return "\n".join(lines).strip()
+    return normalize_text_lines("\n".join(lines), preserve_blank_lines=True)
 
 
 def parse_block(block, index):
@@ -1037,8 +1135,15 @@ def parse_block(block, index):
         block, by_class("blotter_workshopitem_description")
     )
     item_title = node_text(title_node)[:600] if title_node else ""
+    description_emoticons = []
     item_description = (
-        node_text(description_node)[:3000] if description_node else ""
+        node_text(
+            description_node,
+            preserve_blank_lines=True,
+            emoticons=description_emoticons,
+        )[:3000]
+        if description_node
+        else ""
     )
     if published_item:
         item_title = published_item["title"] or item_title
@@ -1089,6 +1194,7 @@ def parse_block(block, index):
 
     body_parts = []
     body_nodes = []
+    body_emoticons = []
     for cls in (
         "blotter_gamepurchase_details",
         "blotter_gamepurchase_text",
@@ -1104,6 +1210,8 @@ def parse_block(block, index):
             text = node_text(
                 node,
                 skip_classes=("blotter_voters_names", "found_helpful"),
+                preserve_blank_lines=True,
+                emoticons=body_emoticons,
             )
             if text and text not in body_parts and text != headline:
                 body_parts.append(text)
@@ -1116,6 +1224,9 @@ def parse_block(block, index):
         # Badan kartu cukup deskripsinya supaya judul tidak tampil dua kali.
         body = item_description
         body_nodes = [description_node] if description_node is not None else []
+        body_emoticons = list(
+            (published_item or {}).get("emoticons") or description_emoticons
+        )
     body_links = parse_body_links(body_nodes)
 
     voters_node = find_first(block, by_class("blotter_voters_names"))
@@ -1241,6 +1352,7 @@ def parse_block(block, index):
         "publishedItem": published_item,
         "body": body,
         "links": body_links,
+        "emoticons": body_emoticons[:40],
         "images": images[:4],
         "imageKinds": image_kinds[:4],
         "imageAppids": image_appids[:4],

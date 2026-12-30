@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.3";
+const PLUGIN_VERSION = "1.2.4";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1800,7 +1800,88 @@ function trimRawUrl(value) {
     }
     return url;
 }
-function renderRichText(text, games, links, openStoreText, openLinkText, truncated = false, rawLinks = true) {
+function safeSteamEmoticon(emoticon) {
+    const alt = (emoticon.alt || "").trim();
+    const match = alt.match(/^:([A-Za-z0-9_]{1,64}):$/);
+    if (!match)
+        return null;
+    try {
+        const url = new URL(emoticon.src);
+        const host = url.hostname.toLowerCase();
+        const officialHost = host === "steamstatic.com" ||
+            host.endsWith(".steamstatic.com") ||
+            host === "akamaihd.net" ||
+            host.endsWith(".akamaihd.net");
+        if (url.protocol !== "https:" ||
+            url.username ||
+            url.password ||
+            !officialHost ||
+            url.pathname.replace(/\/$/, "") !== `/economy/emoticon/${match[1]}`) {
+            return null;
+        }
+        return {
+            alt,
+            title: (emoticon.title || alt).trim() || alt,
+            src: url.toString(),
+        };
+    }
+    catch {
+        return null;
+    }
+}
+function validEmoticons(emoticons) {
+    const seen = new Set();
+    return (emoticons || [])
+        .map(safeSteamEmoticon)
+        .filter((emoticon) => {
+        if (!emoticon || seen.has(emoticon.alt))
+            return false;
+        seen.add(emoticon.alt);
+        return true;
+    })
+        .sort((a, b) => b.alt.length - a.alt.length);
+}
+function SteamEmoticonImage(props) {
+    const emoticon = safeSteamEmoticon(props.emoticon);
+    if (!emoticon)
+        return SP_JSX.jsx(SP_JSX.Fragment, { children: props.emoticon.alt });
+    return (SP_JSX.jsx("img", { className: "friend-activity-steam-emoticon", src: emoticon.src, alt: emoticon.alt, title: emoticon.title, "aria-label": emoticon.title, style: {
+            display: "inline-block",
+            width: "18px",
+            height: "18px",
+            objectFit: "contain",
+            verticalAlign: "text-bottom",
+            margin: "0 1px",
+        } }));
+}
+function renderEmoticonText(text, emoticons) {
+    const valid = validEmoticons(emoticons);
+    if (!text || !valid.length)
+        return text;
+    const nodes = [];
+    let rest = text;
+    let key = 0;
+    while (rest) {
+        let best = null;
+        for (const emoticon of valid) {
+            const index = rest.indexOf(emoticon.alt);
+            if (index >= 0 && (!best || index < best.index)) {
+                best = { index, emoticon };
+            }
+        }
+        if (!best) {
+            nodes.push(rest);
+            break;
+        }
+        if (best.index > 0)
+            nodes.push(rest.slice(0, best.index));
+        nodes.push(SP_JSX.jsx(SteamEmoticonImage, { emoticon: best.emoticon }, `emoticon-${key}-${best.emoticon.alt}`));
+        rest = rest.slice(best.index + best.emoticon.alt.length);
+        key++;
+    }
+    return nodes;
+}
+function renderRichText(text, games, links, openStoreText, openLinkText, truncated = false, rawLinks = true, emoticons) {
     const gameRefs = (games || [])
         .filter((game) => /^\d+$/.test(game.appid) && game.name.trim().length >= 2)
         .sort((a, b) => b.name.length - a.name.length);
@@ -1808,6 +1889,7 @@ function renderRichText(text, games, links, openStoreText, openLinkText, truncat
         .map((link) => ({ text: link.text.trim(), url: safeExternalUrl(link.url) }))
         .filter((link) => link.text && link.url)
         .sort((a, b) => b.text.length - a.text.length);
+    const steamEmoticons = validEmoticons(emoticons);
     if (!text)
         return text;
     const nodes = [];
@@ -1834,6 +1916,15 @@ function renderRichText(text, games, links, openStoreText, openLinkText, truncat
                 best = candidate;
             }
         };
+        for (const emoticon of steamEmoticons) {
+            const index = rest.indexOf(emoticon.alt);
+            consider({
+                index,
+                length: emoticon.alt.length,
+                priority: 4,
+                node: (SP_JSX.jsx(SteamEmoticonImage, { emoticon: emoticon }, `emoticon-${key}-${emoticon.alt}`)),
+            });
+        }
         for (const link of bodyLinks) {
             if (usedLinks.has(link))
                 continue;
@@ -1886,8 +1977,9 @@ function renderRichText(text, games, links, openStoreText, openLinkText, truncat
     }
     return nodes;
 }
-function textHasRichLink(text, games, links) {
-    return (textHasGameLink(text, games) ||
+function textHasRichLink(text, games, links, emoticons) {
+    return (validEmoticons(emoticons).some((emoticon) => text.includes(emoticon.alt)) ||
+        textHasGameLink(text, games) ||
         (links || []).some((link) => link.text.trim() && text.includes(link.text.trim())) ||
         /\b(?:https?:\/\/|www\.)[^\s<>"']+/i.test(text));
 }
@@ -2193,7 +2285,7 @@ function Card(props) {
         : bodyText;
     const games = (item.games || []).filter((game) => /^\d+$/.test(game.appid));
     const headerHasGame = textHasGameLink(activity, games);
-    const bodyHasRichLink = textHasRichLink(visibleBody, games, item.links);
+    const bodyHasLink = textHasRichLink(visibleBody, games, item.links);
     const visibleParagraphs = paragraphs(visibleBody);
     const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}\n${item.publishedItem?.gameName || ""}`;
     const hiddenGames = games.filter((game) => !game.name || !visibleGameText.includes(game.name));
@@ -2413,9 +2505,9 @@ function Card(props) {
                                                 ? props.t.publishedCollection
                                                 : item.publishedItem.kind === "video"
                                                     ? props.t.publishedVideo
-                                                    : props.t.publishedItem }), item.publishedItem.gameName ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: " · " }), item.publishedItem.gameAppid ? (SP_JSX.jsx(GameLink, { appid: item.publishedItem.gameAppid, name: item.publishedItem.gameName, openStoreText: props.t.openStore, children: item.publishedItem.gameName })) : (SP_JSX.jsx("span", { children: item.publishedItem.gameName }))] })) : null, item.publishedItem.creator ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: ` · ${props.t.publishedBy} ` }), SP_JSX.jsx(ProfileLink, { url: item.publishedItem.creatorUrl, name: item.publishedItem.creator, openProfileText: props.t.openProfile, style: { display: "inline-flex", fontWeight: 700 }, children: item.publishedItem.creator })] })) : null] })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasRichLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part, i) => renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
+                                                    : props.t.publishedItem }), item.publishedItem.gameName ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: " · " }), item.publishedItem.gameAppid ? (SP_JSX.jsx(GameLink, { appid: item.publishedItem.gameAppid, name: item.publishedItem.gameName, openStoreText: props.t.openStore, children: item.publishedItem.gameName })) : (SP_JSX.jsx("span", { children: item.publishedItem.gameName }))] })) : null, item.publishedItem.creator ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: ` · ${props.t.publishedBy} ` }), SP_JSX.jsx(ProfileLink, { url: item.publishedItem.creatorUrl, name: item.publishedItem.creator, openProfileText: props.t.openProfile, style: { display: "inline-flex", fontWeight: 700 }, children: item.publishedItem.creator })] })) : null] })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part, i) => renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
                                 !expanded &&
-                                i === visibleParagraphs.length - 1) }) })) : (SP_JSX.jsx(NavBlock, { label: visibleBody.slice(0, 160), style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part) => part }) })), longBody ? (SP_JSX.jsx(DFL.Focusable, { "aria-label": expanded ? props.t.close : props.t.readMore, onActivate: toggleRead, onClick: toggleRead, onFocus: readFocus.onFocus, onBlur: readFocus.onBlur, style: {
+                                i === visibleParagraphs.length - 1, true, item.emoticons) }) })) : (SP_JSX.jsx(NavBlock, { label: visibleBody.slice(0, 160), style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part) => renderEmoticonText(part, item.emoticons) }) })), longBody ? (SP_JSX.jsx(DFL.Focusable, { "aria-label": expanded ? props.t.close : props.t.readMore, onActivate: toggleRead, onClick: toggleRead, onFocus: readFocus.onFocus, onBlur: readFocus.onBlur, style: {
                             boxShadow: readFocus.focused ? "0 0 0 2px #ffffff" : "none",
                             display: "inline-block",
                             marginTop: "8px",
@@ -2483,7 +2575,7 @@ function Card(props) {
                                                 whiteSpace: "pre-wrap",
                                                 lineHeight: 1.45,
                                                 marginTop: "2px",
-                                            }, children: c.text }) })] }), c.deleteComment ? (SP_JSX.jsx(IconAction, { label: props.t.deleteComment, onClick: () => deleteComment(c), disabled: Boolean(deletingCommentId), compact: true, className: "friend-activity-delete-comment", children: SP_JSX.jsx(FaTrashAlt, { size: 13 }) })) : null] }, c.id || `${c.author}-${i}`))), SP_JSX.jsx(StatusMessage, { text: commentMessage, marginBottom: true }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
+                                            }, children: renderEmoticonText(c.text, c.emoticons) }) })] }), c.deleteComment ? (SP_JSX.jsx(IconAction, { label: props.t.deleteComment, onClick: () => deleteComment(c), disabled: Boolean(deletingCommentId), compact: true, className: "friend-activity-delete-comment", children: SP_JSX.jsx(FaTrashAlt, { size: 13 }) })) : null] }, c.id || `${c.author}-${i}`))), SP_JSX.jsx(StatusMessage, { text: commentMessage, marginBottom: true }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
                             display: "flex",
                             flexDirection: "column",
                             gap: "8px",
