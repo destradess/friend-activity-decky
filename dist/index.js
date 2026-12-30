@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.1.99";
+const PLUGIN_VERSION = "1.2.0";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -138,6 +138,29 @@ const STR = {
         tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
         tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
         tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
+        updateAvailable: "Update Friend Activity v{version} tersedia",
+        updateNow: "Perbarui",
+        checkUpdate: "Cek update",
+        checkingUpdate: "Memeriksa update...",
+        preparingUpdate: "Mengunduh dan memverifikasi update...",
+        confirmUpdate: "Konfirmasi update di dialog Decky",
+        installingUpdate: "Memasang update...",
+        updateReloading: "Update terpasang, memuat ulang plugin...",
+        updateCurrent: "Sudah versi terbaru",
+        updateFailed: "Update gagal",
+        updateCheckFailed: "Pemeriksaan update gagal",
+        updateNoRollback: "Zip rollback tidak tersedia",
+        favoriteActivity: "menambahkan item ke favorit",
+        publishedScreenshot: "Tangkapan layar",
+        publishedArtwork: "Karya seni",
+        publishedWorkshop: "Item Workshop",
+        publishedGuide: "Panduan",
+        publishedReview: "Ulasan",
+        publishedCollection: "Koleksi",
+        publishedVideo: "Video",
+        publishedItem: "Item terbitan",
+        publishedBy: "Oleh",
+        openPublishedItem: "Buka item",
         sent: "terkirim", failed: "gagal terkirim", status: "Status", comment: "Komentar", statusPendingFeed: "Status belum tampil di Beranda",
         deleteStatus: "Hapus status", deleteStatusTitle: "Hapus status ini?", deleteStatusBody: "Status akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteStatusFailed: "Status gagal dihapus",
         deleteComment: "Hapus komentar", deleteCommentTitle: "Hapus komentar ini?", deleteCommentBody: "Komentar akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteCommentFailed: "Komentar gagal dihapus", justNow: "Baru saja",
@@ -168,6 +191,29 @@ const STR = {
         tabVoiceChat: "Voice Chat", tabFriends: "Friends",
         tabQuickSettings: "Quick settings", tabPerformance: "Performance",
         tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
+        updateAvailable: "Friend Activity v{version} update available",
+        updateNow: "Update",
+        checkUpdate: "Check for updates",
+        checkingUpdate: "Checking for updates...",
+        preparingUpdate: "Downloading and verifying update...",
+        confirmUpdate: "Confirm the update in the Decky dialog",
+        installingUpdate: "Installing update...",
+        updateReloading: "Update installed, reloading plugin...",
+        updateCurrent: "Already up to date",
+        updateFailed: "Update failed",
+        updateCheckFailed: "Update check failed",
+        updateNoRollback: "Rollback ZIP unavailable",
+        favoriteActivity: "added an item to their favorites",
+        publishedScreenshot: "Screenshot",
+        publishedArtwork: "Artwork",
+        publishedWorkshop: "Workshop item",
+        publishedGuide: "Guide",
+        publishedReview: "Review",
+        publishedCollection: "Collection",
+        publishedVideo: "Video",
+        publishedItem: "Published item",
+        publishedBy: "By",
+        openPublishedItem: "Open item",
         sent: "sent", failed: "failed to send", status: "Status", comment: "Comment", statusPendingFeed: "Status is not showing in Home yet",
         deleteStatus: "Delete status", deleteStatusTitle: "Delete this status?", deleteStatusBody: "The status will be deleted from Steam and cannot be restored.", deleteStatusFailed: "Status could not be deleted",
         deleteComment: "Delete comment", deleteCommentTitle: "Delete this comment?", deleteCommentBody: "The comment will be deleted from Steam and cannot be restored.", deleteCommentFailed: "Comment could not be deleted", justNow: "Just now",
@@ -178,6 +224,20 @@ const setAnalogScrollActive = callable("set_analog_scroll_active");
 const getSettings = callable("get_settings");
 const searchGames = callable("search_games");
 const setSettings = callable("set_settings");
+const getUpdateStatus = callable("get_update_status");
+const prepareUpdate = callable("prepare_update");
+const discardStagedUpdate = callable("discard_staged_update");
+const markUpdateBootOk = callable("mark_update_boot_ok");
+let currentUpdateStatus = null;
+let pluginUnloaded = false;
+function publishUpdateStatus(status) {
+    currentUpdateStatus = status;
+    window.dispatchEvent(new CustomEvent("friend-activity-update-status", { detail: status }));
+}
+function deckyLoaderBackend() {
+    const root = window;
+    return root.DeckyBackend ?? root.opener?.DeckyBackend ?? null;
+}
 const QAM_TAB_ID = 20261229;
 function browserLanguage() {
     const value = String((typeof navigator !== "undefined" && navigator.language) || "").toLowerCase();
@@ -938,7 +998,9 @@ function Avatar(props) {
             background: SURFACE,
         } }));
 }
-function activityText(item) {
+function activityText(item, t) {
+    if (item.favorite && t)
+        return t.favoriteActivity;
     let text = (item.headline || "").trim();
     const author = (item.author || "").trim();
     if (author && text.toLowerCase().startsWith(author.toLowerCase())) {
@@ -1857,6 +1919,12 @@ function FeedImage(props) {
     const lastOpen = SP_REACT.useRef(0);
     SP_REACT.useEffect(() => setFailed(false), [props.src]);
     const openImage = () => {
+        if (props.externalUrl) {
+            const wrap = wrapRef.current;
+            openExternalLink(props.externalUrl, wrap?.firstElementChild ||
+                document.activeElement);
+            return;
+        }
         if (props.storeAppid) {
             openGameStore(props.storeAppid);
             return;
@@ -1928,12 +1996,15 @@ function FeedImage(props) {
             display: "block",
             pointerEvents: "none",
         } }));
-    if ((!props.clickable && !props.storeAppid) || (failed && !props.storeAppid)) {
+    if ((!props.clickable && !props.storeAppid && !props.externalUrl) ||
+        (failed && !props.storeAppid && !props.externalUrl)) {
         return (SP_JSX.jsx(NavBlock, { label: failed ? props.failedText : props.title || props.failedText, style: { marginTop: "10px", padding: "4px" }, children: content }));
     }
-    const actionLabel = props.storeAppid
-        ? `${props.openStoreText || props.openText}: ${props.storeName || props.title}`
-        : `${props.openText}: ${props.title}`;
+    const actionLabel = props.externalUrl
+        ? `${props.openExternalText || props.openText}: ${props.title}`
+        : props.storeAppid
+            ? `${props.openStoreText || props.openText}: ${props.storeName || props.title}`
+            : `${props.openText}: ${props.title}`;
     return (SP_JSX.jsx("div", { ref: wrapRef, style: { marginTop: "10px" }, children: SP_JSX.jsx(DFL.Focusable, { className: props.storeAppid
                 ? "friend-activity-feed-image friend-activity-game-capsule"
                 : "friend-activity-feed-image", "data-appid": props.storeAppid || undefined, "data-game-name": props.storeName || undefined, "aria-label": actionLabel, title: actionLabel, noFocusRing: true, onActivate: openImage, onClick: openImage, onFocus: focus.onFocus, onBlur: focus.onBlur, style: {
@@ -2045,7 +2116,7 @@ function Card(props) {
         setComments(item.comments || []);
         setCommentCount(item.commentCount || 0);
     }, [item.comments, item.commentCount]);
-    const activity = activityText(item);
+    const activity = activityText(item, props.t);
     const daily = item.daily || [];
     const bodyParts = paragraphs(item.body);
     const bodyText = bodyParts.join("\n\n");
@@ -2057,7 +2128,7 @@ function Card(props) {
     const headerHasGame = textHasGameLink(activity, games);
     const bodyHasRichLink = textHasRichLink(visibleBody, games, item.links);
     const visibleParagraphs = paragraphs(visibleBody);
-    const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}`;
+    const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}\n${item.publishedItem?.gameName || ""}`;
     const hiddenGames = games.filter((game) => !game.name || !visibleGameText.includes(game.name));
     const performVote = async (desired) => {
         if (!item.vote || voteBusy)
@@ -2237,14 +2308,45 @@ function Card(props) {
                         Boolean(item.screenshot) ||
                         /screenshot|tangkapan layar/i.test(activity);
                     const storeAppid = kind === "game" ? item.imageAppids?.[imageIndex] : undefined;
+                    const externalUrl = item.publishedItem &&
+                        kind !== "screenshot" &&
+                        kind !== "artwork" &&
+                        item.publishedItem.url
+                        ? item.publishedItem.url
+                        : undefined;
                     const storeGame = games.find((game) => game.appid === storeAppid);
-                    return (SP_JSX.jsx(FeedImage, { src: src, title: storeGame?.name || item.title || activity || item.author, artwork: Boolean(item.artwork) || kind === "artwork", clickable: clickable, failedText: props.t.imageFailed, openText: props.t.openImage, closeText: props.t.close, storeAppid: storeAppid, storeName: storeGame?.name || activity, openStoreText: props.t.openStore }, `${src}-${imageIndex}`));
-                }), !daily.length && item.title ? (SP_JSX.jsx(NavBlock, { label: item.title, style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx("div", { style: {
+                    return (SP_JSX.jsx(FeedImage, { src: src, title: storeGame?.name || item.title || activity || item.author, artwork: Boolean(item.artwork) || kind === "artwork" || Boolean(item.publishedItem && (kind === "screenshot" || kind === "artwork")), clickable: clickable, failedText: props.t.imageFailed, openText: props.t.openImage, closeText: props.t.close, storeAppid: storeAppid, storeName: storeGame?.name || activity, openStoreText: props.t.openStore, externalUrl: externalUrl, openExternalText: props.t.openPublishedItem }, `${src}-${imageIndex}`));
+                }), !daily.length && item.title ? (item.publishedItem?.url ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(ExternalLink, { url: item.publishedItem.url, openLinkText: props.t.openPublishedItem, children: SP_JSX.jsx("span", { style: {
+                            fontSize: "15px",
+                            fontWeight: 750,
+                            lineHeight: 1.4,
+                            overflowWrap: "anywhere",
+                        }, children: item.title }) }) })) : (SP_JSX.jsx(NavBlock, { label: item.title, style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx("div", { style: {
                         fontSize: "15px",
                         fontWeight: 750,
                         lineHeight: 1.4,
                         overflowWrap: "anywhere",
-                    }, children: item.title }) })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasRichLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part, i) => renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
+                    }, children: item.title }) }))) : null, !daily.length && item.publishedItem ? (SP_JSX.jsxs("div", { className: "friend-activity-published-meta", style: {
+                    marginTop: "4px",
+                    padding: "4px",
+                    fontSize: "12px",
+                    lineHeight: 1.45,
+                    opacity: 0.86,
+                }, children: [SP_JSX.jsx("span", { children: item.publishedItem.kind === "screenshot"
+                            ? props.t.publishedScreenshot
+                            : item.publishedItem.kind === "artwork"
+                                ? props.t.publishedArtwork
+                                : item.publishedItem.kind === "workshop"
+                                    ? props.t.publishedWorkshop
+                                    : item.publishedItem.kind === "guide"
+                                        ? props.t.publishedGuide
+                                        : item.publishedItem.kind === "review"
+                                            ? props.t.publishedReview
+                                            : item.publishedItem.kind === "collection"
+                                                ? props.t.publishedCollection
+                                                : item.publishedItem.kind === "video"
+                                                    ? props.t.publishedVideo
+                                                    : props.t.publishedItem }), item.publishedItem.gameName ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: " · " }), item.publishedItem.gameAppid ? (SP_JSX.jsx(GameLink, { appid: item.publishedItem.gameAppid, name: item.publishedItem.gameName, openStoreText: props.t.openStore, children: item.publishedItem.gameName })) : (SP_JSX.jsx("span", { children: item.publishedItem.gameName }))] })) : null, item.publishedItem.creator ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx("span", { children: ` · ${props.t.publishedBy} ` }), SP_JSX.jsx(ProfileLink, { url: item.publishedItem.creatorUrl, name: item.publishedItem.creator, openProfileText: props.t.openProfile, style: { display: "inline-flex", fontWeight: 700 }, children: item.publishedItem.creator })] })) : null] })) : null, !daily.length && visibleBody ? (SP_JSX.jsxs(SP_JSX.Fragment, { children: [bodyHasRichLink ? (SP_JSX.jsx("div", { style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part, i) => renderRichText(part, games, item.links, props.t.openStore, props.t.openLink, longBody &&
                                 !expanded &&
                                 i === visibleParagraphs.length - 1) }) })) : (SP_JSX.jsx(NavBlock, { label: visibleBody.slice(0, 160), style: { marginTop: "10px", padding: "4px" }, children: SP_JSX.jsx(BodyParagraphs, { parts: visibleParagraphs, renderPart: (part) => part }) })), longBody ? (SP_JSX.jsx(DFL.Focusable, { "aria-label": expanded ? props.t.close : props.t.readMore, onActivate: toggleRead, onClick: toggleRead, onFocus: readFocus.onFocus, onBlur: readFocus.onBlur, style: {
                             boxShadow: readFocus.focused ? "0 0 0 2px #ffffff" : "none",
@@ -2364,6 +2466,9 @@ function Content(props = {}) {
     const tagModalOpen = SP_REACT.useRef(false);
     const [owner, setOwner] = SP_REACT.useState({ avatar: "", name: "", profileUrl: "" });
     const [showSettings, setShowSettings] = SP_REACT.useState(false);
+    const [updateStatus, setUpdateStatus] = SP_REACT.useState(currentUpdateStatus);
+    const [updateBusy, setUpdateBusy] = SP_REACT.useState(false);
+    const [updateMessage, setUpdateMessage] = SP_REACT.useState("");
     const [qamColumn, setQamColumn] = SP_REACT.useState(qamColumnState);
     const qamMigrated = SP_REACT.useRef(false);
     const mounted = SP_REACT.useRef(true);
@@ -2381,6 +2486,119 @@ function Content(props = {}) {
         }
         return normalized;
     };
+    const checkUpdate = SP_REACT.useCallback(async (force) => {
+        if (force) {
+            setUpdateBusy(true);
+            setUpdateMessage(STR[langRef.current].checkingUpdate);
+        }
+        try {
+            const result = await getUpdateStatus(force);
+            publishUpdateStatus(result);
+            if (force) {
+                setUpdateMessage(result.ok
+                    ? result.updateAvailable
+                        ? fillTemplate(STR[langRef.current].updateAvailable, {
+                            version: result.latestVersion,
+                        })
+                        : STR[langRef.current].updateCurrent
+                    : STR[langRef.current].updateCheckFailed);
+            }
+            return result;
+        }
+        catch (e) {
+            if (force)
+                setUpdateMessage(STR[langRef.current].updateCheckFailed);
+            return null;
+        }
+        finally {
+            if (force)
+                setUpdateBusy(false);
+        }
+    }, []);
+    const startUpdate = SP_REACT.useCallback(async () => {
+        const status = currentUpdateStatus;
+        if (!status?.updateAvailable || updateBusy)
+            return;
+        const strings = STR[langRef.current];
+        setUpdateBusy(true);
+        setUpdateMessage(strings.preparingUpdate);
+        let prepared;
+        try {
+            prepared = await prepareUpdate(status.latestVersion);
+        }
+        catch (e) {
+            prepared = { ok: false, error: String(e) };
+        }
+        if (!prepared.ok || !prepared.artifact || !prepared.sha256) {
+            setUpdateBusy(false);
+            setUpdateMessage(strings.updateFailed);
+            return;
+        }
+        const backend = deckyLoaderBackend();
+        if (!backend?.call) {
+            await discardStagedUpdate().catch(() => { });
+            setUpdateBusy(false);
+            setUpdateMessage(strings.updateFailed);
+            return;
+        }
+        let started = false;
+        let finished = false;
+        let cancelTimer = 0;
+        const cleanup = () => {
+            window.clearTimeout(cancelTimer);
+            backend.removeEventListener?.("loader/plugin_download_start", onStart);
+            backend.removeEventListener?.("loader/plugin_download_info", onInfo);
+            backend.removeEventListener?.("loader/plugin_download_finish", onFinish);
+        };
+        const onStart = (name) => {
+            if (name !== "Friend Activity")
+                return;
+            started = true;
+            window.clearTimeout(cancelTimer);
+            setUpdateMessage(STR[langRef.current].installingUpdate);
+        };
+        const onInfo = () => {
+            if (started)
+                setUpdateMessage(STR[langRef.current].installingUpdate);
+        };
+        const onFinish = (name) => {
+            if (name !== "Friend Activity" || finished)
+                return;
+            finished = true;
+            cleanup();
+            setUpdateMessage(STR[langRef.current].updateReloading);
+            window.setTimeout(() => {
+                if (!pluginUnloaded) {
+                    const root = window;
+                    (root.DeckyPluginLoader ?? root.opener?.DeckyPluginLoader)
+                        ?.importPlugin?.("Friend Activity");
+                }
+            }, 15000);
+        };
+        backend.addEventListener?.("loader/plugin_download_start", onStart);
+        backend.addEventListener?.("loader/plugin_download_info", onInfo);
+        backend.addEventListener?.("loader/plugin_download_finish", onFinish);
+        setUpdateMessage(prepared.rollbackAvailable
+            ? strings.confirmUpdate
+            : `${strings.confirmUpdate}. ${strings.updateNoRollback}`);
+        cancelTimer = window.setTimeout(() => {
+            if (started || finished)
+                return;
+            cleanup();
+            discardStagedUpdate().catch(() => { });
+            setUpdateBusy(false);
+            setUpdateMessage("");
+        }, 120000);
+        try {
+            await backend.call("utilities/install_plugin", prepared.artifact, "Friend Activity", status.latestVersion, prepared.sha256, 2);
+        }
+        catch (e) {
+            cleanup();
+            await discardStagedUpdate().catch(() => { });
+            setUpdateBusy(false);
+            setUpdateMessage(strings.updateFailed);
+        }
+    }, [updateBusy]);
     SP_REACT.useEffect(() => {
         const timer = window.setInterval(restorePendingProfile, 350);
         return () => window.clearInterval(timer);
@@ -2601,8 +2819,10 @@ function Content(props = {}) {
                 const saved = await getSettings();
                 if (saved)
                     applySettings(saved, { qam: true });
+                markUpdateBootOk(PLUGIN_VERSION).catch(() => { });
             }
             catch (e) { }
+            checkUpdate(false);
             load("", false);
         })();
         const onSettings = (event) => {
@@ -2617,16 +2837,21 @@ function Content(props = {}) {
             const app = (event.detail || null);
             setSelectedTag(app);
         };
+        const onUpdateStatus = (event) => {
+            setUpdateStatus(event.detail || null);
+        };
         window.addEventListener("friend-activity-settings", onSettings);
         window.addEventListener("friend-activity-toggle-settings", onToggleSettings);
         window.addEventListener("friend-activity-tag-selection", onTagSelection);
+        window.addEventListener("friend-activity-update-status", onUpdateStatus);
         return () => {
             mounted.current = false;
             window.removeEventListener("friend-activity-settings", onSettings);
             window.removeEventListener("friend-activity-toggle-settings", onToggleSettings);
             window.removeEventListener("friend-activity-tag-selection", onTagSelection);
+            window.removeEventListener("friend-activity-update-status", onUpdateStatus);
         };
-    }, [load]);
+    }, [load, checkUpdate]);
     SP_REACT.useEffect(() => {
         window.dispatchEvent(new CustomEvent("friend-activity-settings-open", {
             detail: { open: showSettings, variant: props.qam ? "qam" : "decky" },
@@ -2824,6 +3049,59 @@ function Content(props = {}) {
                     color: "rgba(255,255,255,0.48)",
                     fontSize: "12px",
                 }, children: number }), SP_JSX.jsx("span", { style: { flex: 1, ...ELLIPSIS }, children: qamTabName(tab) })] }, tab.key));
+    const renderUpdatePanel = (compact) => {
+        const available = Boolean(updateStatus?.updateAvailable);
+        if (compact && !available && !updateMessage)
+            return null;
+        const title = available
+            ? fillTemplate(t.updateAvailable, {
+                version: updateStatus?.latestVersion || "",
+            })
+            : updateMessage || t.updateCurrent;
+        return (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-panel", "flow-children": "column", noFocusRing: true, style: {
+                display: "flex",
+                flexDirection: "column",
+                gap: "8px",
+                boxSizing: "border-box",
+                width: "100%",
+                margin: compact ? "11px 0 0" : "8px 0 2px",
+                padding: "10px",
+                borderRadius: "10px",
+                background: available
+                    ? "rgba(26,159,255,0.18)"
+                    : "rgba(255,255,255,0.055)",
+                boxShadow: available
+                    ? "inset 0 0 0 1px rgba(26,159,255,0.65)"
+                    : "inset 0 0 0 1px rgba(255,255,255,0.045)",
+            }, children: [SP_JSX.jsx("div", { style: {
+                        fontSize: "13px",
+                        lineHeight: "18px",
+                        fontWeight: available ? 700 : 400,
+                        color: "rgba(255,255,255,0.94)",
+                    }, children: title }), updateMessage && updateMessage !== title ? (SP_JSX.jsx("div", { style: { fontSize: "12px", lineHeight: "16px", opacity: 0.82 }, children: updateMessage })) : null, SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: { display: "flex", gap: "8px", width: "100%" }, children: [available ? (SP_JSX.jsx(AnyButton, { className: "friend-activity-update-button", disabled: updateBusy, onClick: startUpdate, style: {
+                                flex: "1 1 0",
+                                minWidth: 0,
+                                height: "40px",
+                                minHeight: "40px",
+                                padding: "10px 8px",
+                                background: "#1a9fff",
+                                backgroundColor: "#1a9fff",
+                                color: "#ffffff",
+                                fontFamily: "inherit",
+                                fontSize: "13px",
+                                fontWeight: 700,
+                                lineHeight: 1.55,
+                            }, children: t.updateNow })) : null, !compact ? (SP_JSX.jsx(AnyButton, { className: "friend-activity-check-update-button", disabled: updateBusy, onClick: () => checkUpdate(true), style: {
+                                flex: "1 1 0",
+                                minWidth: 0,
+                                height: "40px",
+                                minHeight: "40px",
+                                padding: "10px 8px",
+                                fontFamily: "inherit",
+                                fontSize: "13px",
+                                lineHeight: 1.55,
+                            }, children: t.checkUpdate })) : null] })] }));
+    };
     if (showSettings) {
         return (SP_JSX.jsx(DFL.Focusable, { className: props.qam
                 ? "friend-activity-settings-qam"
@@ -2874,7 +3152,7 @@ function Content(props = {}) {
                                         gap: "8px",
                                         width: "100%",
                                         paddingTop: "4px",
-                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
+                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel(false) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
                                 width: "100%",
                                 padding: "8px 0 2px",
                                 textAlign: "center",
@@ -2885,7 +3163,7 @@ function Content(props = {}) {
     }
     return (SP_JSX.jsx("div", { ref: homeRootRef, className: props.qam
             ? "friend-activity-home friend-activity-home-qam"
-            : "friend-activity-home friend-activity-home-decky", style: { width: "100%" }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
+            : "friend-activity-home friend-activity-home-decky", style: { width: "100%" }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [updateStatus?.updateAvailable || updateMessage ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel(true) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
                             display: "flex",
                             flexDirection: "column",
                             gap: "8px",
@@ -2976,6 +3254,7 @@ var index = definePlugin(() => {
         content: SP_JSX.jsx(Content, {}, PLUGIN_VERSION),
         icon: SP_JSX.jsx(FaUsers, {}),
         onDismount() {
+            pluginUnloaded = true;
             window.clearInterval(qamRefreshTimer);
             try {
                 tabsHook.removeById(QAM_TAB_ID);

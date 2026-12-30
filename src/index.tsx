@@ -76,6 +76,21 @@ type FeedItem = {
   title?: string;
   artwork?: boolean;
   screenshot?: boolean;
+  favorite?: boolean;
+  publishedItem?: {
+    kind: string;
+    favorite: boolean;
+    title: string;
+    description: string;
+    typeText: string;
+    creator: string;
+    creatorUrl: string;
+    gameName: string;
+    gameAppid: string;
+    url: string;
+    thumbnail: string;
+    publishedFileId: string;
+  } | null;
   body: string;
   links?: BodyLink[];
   images: string[];
@@ -118,7 +133,28 @@ type LanguageSetting = "system" | Lang;
 type TagApp = { appid: string; name: string; iconUrl?: string };
 type SearchResult = { ok: boolean; message?: string; apps?: TagApp[] };
 type Settings = { language: LanguageSetting; resolvedLanguage: Lang; systemLanguage?: Lang; qamTab: boolean; qamPosition: string };
-const PLUGIN_VERSION = "1.1.99";
+type UpdateStatus = {
+  ok: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  checkedAt: number;
+  stale: boolean;
+  error: string;
+  releaseUrl: string;
+  assetName: string;
+  assetSize: number;
+};
+type PreparedUpdate = {
+  ok: boolean;
+  version?: string;
+  artifact?: string;
+  sha256?: string;
+  rollbackAvailable?: boolean;
+  rollbackError?: string;
+  error?: string;
+};
+const PLUGIN_VERSION = "1.2.0";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -146,6 +182,29 @@ const STR = {
     tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
     tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
     tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
+    updateAvailable: "Update Friend Activity v{version} tersedia",
+    updateNow: "Perbarui",
+    checkUpdate: "Cek update",
+    checkingUpdate: "Memeriksa update...",
+    preparingUpdate: "Mengunduh dan memverifikasi update...",
+    confirmUpdate: "Konfirmasi update di dialog Decky",
+    installingUpdate: "Memasang update...",
+    updateReloading: "Update terpasang, memuat ulang plugin...",
+    updateCurrent: "Sudah versi terbaru",
+    updateFailed: "Update gagal",
+    updateCheckFailed: "Pemeriksaan update gagal",
+    updateNoRollback: "Zip rollback tidak tersedia",
+    favoriteActivity: "menambahkan item ke favorit",
+    publishedScreenshot: "Tangkapan layar",
+    publishedArtwork: "Karya seni",
+    publishedWorkshop: "Item Workshop",
+    publishedGuide: "Panduan",
+    publishedReview: "Ulasan",
+    publishedCollection: "Koleksi",
+    publishedVideo: "Video",
+    publishedItem: "Item terbitan",
+    publishedBy: "Oleh",
+    openPublishedItem: "Buka item",
     sent: "terkirim", failed: "gagal terkirim", status: "Status", comment: "Komentar", statusPendingFeed: "Status belum tampil di Beranda",
     deleteStatus: "Hapus status", deleteStatusTitle: "Hapus status ini?", deleteStatusBody: "Status akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteStatusFailed: "Status gagal dihapus",
     deleteComment: "Hapus komentar", deleteCommentTitle: "Hapus komentar ini?", deleteCommentBody: "Komentar akan dihapus dari Steam dan tidak bisa dikembalikan.", deleteCommentFailed: "Komentar gagal dihapus", justNow: "Baru saja",
@@ -176,6 +235,29 @@ const STR = {
     tabVoiceChat: "Voice Chat", tabFriends: "Friends",
     tabQuickSettings: "Quick settings", tabPerformance: "Performance",
     tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
+    updateAvailable: "Friend Activity v{version} update available",
+    updateNow: "Update",
+    checkUpdate: "Check for updates",
+    checkingUpdate: "Checking for updates...",
+    preparingUpdate: "Downloading and verifying update...",
+    confirmUpdate: "Confirm the update in the Decky dialog",
+    installingUpdate: "Installing update...",
+    updateReloading: "Update installed, reloading plugin...",
+    updateCurrent: "Already up to date",
+    updateFailed: "Update failed",
+    updateCheckFailed: "Update check failed",
+    updateNoRollback: "Rollback ZIP unavailable",
+    favoriteActivity: "added an item to their favorites",
+    publishedScreenshot: "Screenshot",
+    publishedArtwork: "Artwork",
+    publishedWorkshop: "Workshop item",
+    publishedGuide: "Guide",
+    publishedReview: "Review",
+    publishedCollection: "Collection",
+    publishedVideo: "Video",
+    publishedItem: "Published item",
+    publishedBy: "By",
+    openPublishedItem: "Open item",
     sent: "sent", failed: "failed to send", status: "Status", comment: "Comment", statusPendingFeed: "Status is not showing in Home yet",
     deleteStatus: "Delete status", deleteStatusTitle: "Delete this status?", deleteStatusBody: "The status will be deleted from Steam and cannot be restored.", deleteStatusFailed: "Status could not be deleted",
     deleteComment: "Delete comment", deleteCommentTitle: "Delete this comment?", deleteCommentBody: "The comment will be deleted from Steam and cannot be restored.", deleteCommentFailed: "Comment could not be deleted", justNow: "Just now",
@@ -188,6 +270,22 @@ const setAnalogScrollActive = callable<[token: string, active: boolean], { ok: b
 const getSettings = callable<[], Settings>("get_settings");
 const searchGames = callable<[term: string, language: string], SearchResult>("search_games");
 const setSettings = callable<[settings: Settings], Settings>("set_settings");
+const getUpdateStatus = callable<[force: boolean], UpdateStatus>("get_update_status");
+const prepareUpdate = callable<[expectedVersion: string], PreparedUpdate>("prepare_update");
+const discardStagedUpdate = callable<[], { ok: boolean }>("discard_staged_update");
+const markUpdateBootOk = callable<[version: string], { ok: boolean }>("mark_update_boot_ok");
+let currentUpdateStatus: UpdateStatus | null = null;
+let pluginUnloaded = false;
+function publishUpdateStatus(status: UpdateStatus | null) {
+  currentUpdateStatus = status;
+  window.dispatchEvent(
+    new CustomEvent("friend-activity-update-status", { detail: status }),
+  );
+}
+function deckyLoaderBackend(): any {
+  const root: any = window as any;
+  return root.DeckyBackend ?? root.opener?.DeckyBackend ?? null;
+}
 const QAM_TAB_ID = 20261229;
 function browserLanguage(): Lang {
   const value = String(
@@ -1073,7 +1171,8 @@ function Avatar(props: { src: string; name: string; size: number }) {
   );
 }
 
-function activityText(item: FeedItem) {
+function activityText(item: FeedItem, t?: Strings) {
+  if (item.favorite && t) return t.favoriteActivity;
   let text = (item.headline || "").trim();
   const author = (item.author || "").trim();
   if (author && text.toLowerCase().startsWith(author.toLowerCase())) {
@@ -2459,6 +2558,8 @@ function FeedImage(props: {
   storeAppid?: string;
   storeName?: string;
   openStoreText?: string;
+  externalUrl?: string;
+  openExternalText?: string;
 }) {
   const [failed, setFailed] = useState(false);
   const focus = useFocused();
@@ -2468,6 +2569,15 @@ function FeedImage(props: {
   useEffect(() => setFailed(false), [props.src]);
 
   const openImage = () => {
+    if (props.externalUrl) {
+      const wrap = wrapRef.current;
+      openExternalLink(
+        props.externalUrl,
+        (wrap?.firstElementChild as HTMLElement | null) ||
+          (document.activeElement as HTMLElement | null),
+      );
+      return;
+    }
     if (props.storeAppid) {
       openGameStore(props.storeAppid);
       return;
@@ -2559,7 +2669,10 @@ function FeedImage(props: {
     />
   );
 
-  if ((!props.clickable && !props.storeAppid) || (failed && !props.storeAppid)) {
+  if (
+    (!props.clickable && !props.storeAppid && !props.externalUrl) ||
+    (failed && !props.storeAppid && !props.externalUrl)
+  ) {
     return (
       <NavBlock
         label={failed ? props.failedText : props.title || props.failedText}
@@ -2570,9 +2683,11 @@ function FeedImage(props: {
     );
   }
 
-  const actionLabel = props.storeAppid
-    ? `${props.openStoreText || props.openText}: ${props.storeName || props.title}`
-    : `${props.openText}: ${props.title}`;
+  const actionLabel = props.externalUrl
+    ? `${props.openExternalText || props.openText}: ${props.title}`
+    : props.storeAppid
+      ? `${props.openStoreText || props.openText}: ${props.storeName || props.title}`
+      : `${props.openText}: ${props.title}`;
   return (
     <div ref={wrapRef} style={{ marginTop: "10px" }}>
       <Focusable
@@ -2817,7 +2932,7 @@ function Card(props: {
     setComments(item.comments || []);
     setCommentCount(item.commentCount || 0);
   }, [item.comments, item.commentCount]);
-  const activity = activityText(item);
+  const activity = activityText(item, props.t);
   const daily = item.daily || [];
   const bodyParts = paragraphs(item.body);
   const bodyText = bodyParts.join("\n\n");
@@ -2830,7 +2945,7 @@ function Card(props: {
   const headerHasGame = textHasGameLink(activity, games);
   const bodyHasRichLink = textHasRichLink(visibleBody, games, item.links);
   const visibleParagraphs = paragraphs(visibleBody);
-  const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}`;
+  const visibleGameText = `${activity}\n${item.title || ""}\n${visibleBody}\n${item.publishedItem?.gameName || ""}`;
   const hiddenGames = games.filter(
     (game) => !game.name || !visibleGameText.includes(game.name),
   );
@@ -3104,13 +3219,20 @@ function Card(props: {
             /screenshot|tangkapan layar/i.test(activity);
           const storeAppid =
             kind === "game" ? item.imageAppids?.[imageIndex] : undefined;
+          const externalUrl =
+            item.publishedItem &&
+            kind !== "screenshot" &&
+            kind !== "artwork" &&
+            item.publishedItem.url
+              ? item.publishedItem.url
+              : undefined;
           const storeGame = games.find((game) => game.appid === storeAppid);
           return (
             <FeedImage
               key={`${src}-${imageIndex}`}
               src={src}
               title={storeGame?.name || item.title || activity || item.author}
-              artwork={Boolean(item.artwork) || kind === "artwork"}
+              artwork={Boolean(item.artwork) || kind === "artwork" || Boolean(item.publishedItem && (kind === "screenshot" || kind === "artwork"))}
               clickable={clickable}
               failedText={props.t.imageFailed}
               openText={props.t.openImage}
@@ -3118,25 +3240,106 @@ function Card(props: {
               storeAppid={storeAppid}
               storeName={storeGame?.name || activity}
               openStoreText={props.t.openStore}
+              externalUrl={externalUrl}
+              openExternalText={props.t.openPublishedItem}
             />
           );
         })}
       {!daily.length && item.title ? (
-        <NavBlock
-          label={item.title}
-          style={{ marginTop: "10px", padding: "4px" }}
-        >
-          <div
-            style={{
-              fontSize: "15px",
-              fontWeight: 750,
-              lineHeight: 1.4,
-              overflowWrap: "anywhere",
-            }}
-          >
-            {item.title}
+        item.publishedItem?.url ? (
+          <div style={{ marginTop: "10px", padding: "4px" }}>
+            <ExternalLink
+              url={item.publishedItem.url}
+              openLinkText={props.t.openPublishedItem}
+            >
+              <span
+                style={{
+                  fontSize: "15px",
+                  fontWeight: 750,
+                  lineHeight: 1.4,
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {item.title}
+              </span>
+            </ExternalLink>
           </div>
-        </NavBlock>
+        ) : (
+          <NavBlock
+            label={item.title}
+            style={{ marginTop: "10px", padding: "4px" }}
+          >
+            <div
+              style={{
+                fontSize: "15px",
+                fontWeight: 750,
+                lineHeight: 1.4,
+                overflowWrap: "anywhere",
+              }}
+            >
+              {item.title}
+            </div>
+          </NavBlock>
+        )
+      ) : null}
+      {!daily.length && item.publishedItem ? (
+        <div
+          className="friend-activity-published-meta"
+          style={{
+            marginTop: "4px",
+            padding: "4px",
+            fontSize: "12px",
+            lineHeight: 1.45,
+            opacity: 0.86,
+          }}
+        >
+          <span>
+            {item.publishedItem.kind === "screenshot"
+              ? props.t.publishedScreenshot
+              : item.publishedItem.kind === "artwork"
+                ? props.t.publishedArtwork
+                : item.publishedItem.kind === "workshop"
+                  ? props.t.publishedWorkshop
+                  : item.publishedItem.kind === "guide"
+                    ? props.t.publishedGuide
+                    : item.publishedItem.kind === "review"
+                      ? props.t.publishedReview
+                      : item.publishedItem.kind === "collection"
+                        ? props.t.publishedCollection
+                        : item.publishedItem.kind === "video"
+                          ? props.t.publishedVideo
+                          : props.t.publishedItem}
+          </span>
+          {item.publishedItem.gameName ? (
+            <>
+              <span>{" · "}</span>
+              {item.publishedItem.gameAppid ? (
+                <GameLink
+                  appid={item.publishedItem.gameAppid}
+                  name={item.publishedItem.gameName}
+                  openStoreText={props.t.openStore}
+                >
+                  {item.publishedItem.gameName}
+                </GameLink>
+              ) : (
+                <span>{item.publishedItem.gameName}</span>
+              )}
+            </>
+          ) : null}
+          {item.publishedItem.creator ? (
+            <>
+              <span>{` · ${props.t.publishedBy} `}</span>
+              <ProfileLink
+                url={item.publishedItem.creatorUrl}
+                name={item.publishedItem.creator}
+                openProfileText={props.t.openProfile}
+                style={{ display: "inline-flex", fontWeight: 700 }}
+              >
+                {item.publishedItem.creator}
+              </ProfileLink>
+            </>
+          ) : null}
+        </div>
       ) : null}
       {!daily.length && visibleBody ? (
         <>
@@ -3475,6 +3678,11 @@ function Content(props: { qam?: boolean } = {}) {
   const tagModalOpen = useRef(false);
   const [owner, setOwner] = useState({ avatar: "", name: "", profileUrl: "" });
   const [showSettings, setShowSettings] = useState(false);
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(
+    currentUpdateStatus,
+  );
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState("");
   const [qamColumn, setQamColumn] = useState<QamColumnState>(qamColumnState);
   const qamMigrated = useRef(false);
   const mounted = useRef(true);
@@ -3496,6 +3704,121 @@ function Content(props: { qam?: boolean } = {}) {
     }
     return normalized;
   };
+
+  const checkUpdate = useCallback(async (force: boolean) => {
+    if (force) {
+      setUpdateBusy(true);
+      setUpdateMessage(STR[langRef.current].checkingUpdate);
+    }
+    try {
+      const result = await getUpdateStatus(force);
+      publishUpdateStatus(result);
+      if (force) {
+        setUpdateMessage(
+          result.ok
+            ? result.updateAvailable
+              ? fillTemplate(STR[langRef.current].updateAvailable, {
+                  version: result.latestVersion,
+                })
+              : STR[langRef.current].updateCurrent
+            : STR[langRef.current].updateCheckFailed,
+        );
+      }
+      return result;
+    } catch (e) {
+      if (force) setUpdateMessage(STR[langRef.current].updateCheckFailed);
+      return null;
+    } finally {
+      if (force) setUpdateBusy(false);
+    }
+  }, []);
+
+  const startUpdate = useCallback(async () => {
+    const status = currentUpdateStatus;
+    if (!status?.updateAvailable || updateBusy) return;
+    const strings = STR[langRef.current];
+    setUpdateBusy(true);
+    setUpdateMessage(strings.preparingUpdate);
+    let prepared: PreparedUpdate;
+    try {
+      prepared = await prepareUpdate(status.latestVersion);
+    } catch (e) {
+      prepared = { ok: false, error: String(e) };
+    }
+    if (!prepared.ok || !prepared.artifact || !prepared.sha256) {
+      setUpdateBusy(false);
+      setUpdateMessage(strings.updateFailed);
+      return;
+    }
+    const backend = deckyLoaderBackend();
+    if (!backend?.call) {
+      await discardStagedUpdate().catch(() => {});
+      setUpdateBusy(false);
+      setUpdateMessage(strings.updateFailed);
+      return;
+    }
+    let started = false;
+    let finished = false;
+    let cancelTimer = 0;
+    const cleanup = () => {
+      window.clearTimeout(cancelTimer);
+      backend.removeEventListener?.("loader/plugin_download_start", onStart);
+      backend.removeEventListener?.("loader/plugin_download_info", onInfo);
+      backend.removeEventListener?.("loader/plugin_download_finish", onFinish);
+    };
+    const onStart = (name: string) => {
+      if (name !== "Friend Activity") return;
+      started = true;
+      window.clearTimeout(cancelTimer);
+      setUpdateMessage(STR[langRef.current].installingUpdate);
+    };
+    const onInfo = () => {
+      if (started) setUpdateMessage(STR[langRef.current].installingUpdate);
+    };
+    const onFinish = (name: string) => {
+      if (name !== "Friend Activity" || finished) return;
+      finished = true;
+      cleanup();
+      setUpdateMessage(STR[langRef.current].updateReloading);
+      window.setTimeout(() => {
+        if (!pluginUnloaded) {
+          const root: any = window as any;
+          (root.DeckyPluginLoader ?? root.opener?.DeckyPluginLoader)
+            ?.importPlugin?.("Friend Activity");
+        }
+      }, 15000);
+    };
+    backend.addEventListener?.("loader/plugin_download_start", onStart);
+    backend.addEventListener?.("loader/plugin_download_info", onInfo);
+    backend.addEventListener?.("loader/plugin_download_finish", onFinish);
+    setUpdateMessage(
+      prepared.rollbackAvailable
+        ? strings.confirmUpdate
+        : `${strings.confirmUpdate}. ${strings.updateNoRollback}`,
+    );
+    cancelTimer = window.setTimeout(() => {
+      if (started || finished) return;
+      cleanup();
+      discardStagedUpdate().catch(() => {});
+      setUpdateBusy(false);
+      setUpdateMessage("");
+    }, 120000);
+    try {
+      await backend.call(
+        "utilities/install_plugin",
+        prepared.artifact,
+        "Friend Activity",
+        status.latestVersion,
+        prepared.sha256,
+        2,
+      );
+    } catch (e) {
+      cleanup();
+      await discardStagedUpdate().catch(() => {});
+      setUpdateBusy(false);
+      setUpdateMessage(strings.updateFailed);
+    }
+  }, [updateBusy]);
 
   useEffect(() => {
     const timer = window.setInterval(restorePendingProfile, 350);
@@ -3744,7 +4067,9 @@ function Content(props: { qam?: boolean } = {}) {
       try {
         const saved = await getSettings();
         if (saved) applySettings(saved, { qam: true });
+        markUpdateBootOk(PLUGIN_VERSION).catch(() => {});
       } catch (e) {}
+      checkUpdate(false);
       load("", false);
     })();
     const onSettings = (event: any) => {
@@ -3758,9 +4083,13 @@ function Content(props: { qam?: boolean } = {}) {
       const app = (event.detail || null) as TagApp | null;
       setSelectedTag(app);
     };
+    const onUpdateStatus = (event: any) => {
+      setUpdateStatus(event.detail || null);
+    };
     window.addEventListener("friend-activity-settings", onSettings);
     window.addEventListener("friend-activity-toggle-settings", onToggleSettings);
     window.addEventListener("friend-activity-tag-selection", onTagSelection);
+    window.addEventListener("friend-activity-update-status", onUpdateStatus);
     return () => {
       mounted.current = false;
       window.removeEventListener("friend-activity-settings", onSettings);
@@ -3772,8 +4101,12 @@ function Content(props: { qam?: boolean } = {}) {
         "friend-activity-tag-selection",
         onTagSelection,
       );
+      window.removeEventListener(
+        "friend-activity-update-status",
+        onUpdateStatus,
+      );
     };
-  }, [load]);
+  }, [load, checkUpdate]);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -4031,6 +4364,103 @@ function Content(props: { qam?: boolean } = {}) {
     </div>
   );
 
+  const renderUpdatePanel = (compact: boolean) => {
+    const available = Boolean(updateStatus?.updateAvailable);
+    if (compact && !available && !updateMessage) return null;
+    const title = available
+      ? fillTemplate(t.updateAvailable, {
+          version: updateStatus?.latestVersion || "",
+        })
+      : updateMessage || t.updateCurrent;
+    return (
+      <Focusable
+        className="friend-activity-update-panel"
+        flow-children="column"
+        noFocusRing
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          gap: "8px",
+          boxSizing: "border-box",
+          width: "100%",
+          margin: compact ? "11px 0 0" : "8px 0 2px",
+          padding: "10px",
+          borderRadius: "10px",
+          background: available
+            ? "rgba(26,159,255,0.18)"
+            : "rgba(255,255,255,0.055)",
+          boxShadow: available
+            ? "inset 0 0 0 1px rgba(26,159,255,0.65)"
+            : "inset 0 0 0 1px rgba(255,255,255,0.045)",
+        }}
+      >
+        <div
+          style={{
+            fontSize: "13px",
+            lineHeight: "18px",
+            fontWeight: available ? 700 : 400,
+            color: "rgba(255,255,255,0.94)",
+          }}
+        >
+          {title}
+        </div>
+        {updateMessage && updateMessage !== title ? (
+          <div style={{ fontSize: "12px", lineHeight: "16px", opacity: 0.82 }}>
+            {updateMessage}
+          </div>
+        ) : null}
+        <Focusable
+          flow-children="row"
+          noFocusRing
+          style={{ display: "flex", gap: "8px", width: "100%" }}
+        >
+          {available ? (
+            <AnyButton
+              className="friend-activity-update-button"
+              disabled={updateBusy}
+              onClick={startUpdate}
+              style={{
+                flex: "1 1 0",
+                minWidth: 0,
+                height: "40px",
+                minHeight: "40px",
+                padding: "10px 8px",
+                background: "#1a9fff",
+                backgroundColor: "#1a9fff",
+                color: "#ffffff",
+                fontFamily: "inherit",
+                fontSize: "13px",
+                fontWeight: 700,
+                lineHeight: 1.55,
+              }}
+            >
+              {t.updateNow}
+            </AnyButton>
+          ) : null}
+          {!compact ? (
+            <AnyButton
+              className="friend-activity-check-update-button"
+              disabled={updateBusy}
+              onClick={() => checkUpdate(true)}
+              style={{
+                flex: "1 1 0",
+                minWidth: 0,
+                height: "40px",
+                minHeight: "40px",
+                padding: "10px 8px",
+                fontFamily: "inherit",
+                fontSize: "13px",
+                lineHeight: 1.55,
+              }}
+            >
+              {t.checkUpdate}
+            </AnyButton>
+          ) : null}
+        </Focusable>
+      </Focusable>
+    );
+  };
+
   if (showSettings) {
     return (
       <Focusable
@@ -4234,6 +4664,7 @@ function Content(props: { qam?: boolean } = {}) {
               </Focusable>
             </PanelSectionRow>
           ) : null}
+          <PanelSectionRow>{renderUpdatePanel(false)}</PanelSectionRow>
           <PanelSectionRow>
             <div
               style={{
@@ -4264,6 +4695,9 @@ function Content(props: { qam?: boolean } = {}) {
       style={{ width: "100%" }}
     >
     <PanelSection>
+      {updateStatus?.updateAvailable || updateMessage ? (
+        <PanelSectionRow>{renderUpdatePanel(true)}</PanelSectionRow>
+      ) : null}
       <PanelSectionRow>
         <Focusable
           flow-children="column"
@@ -4493,6 +4927,7 @@ export default definePlugin(() => {
     content: <Content key={PLUGIN_VERSION} />,
     icon: <FaUsers />,
     onDismount() {
+      pluginUnloaded = true;
       window.clearInterval(qamRefreshTimer);
       try {
         (tabsHook as any).removeById(QAM_TAB_ID);

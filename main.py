@@ -3,6 +3,7 @@ import glob
 import time
 import base64
 import html as html_lib
+import importlib.util
 import json
 import os
 import re
@@ -13,6 +14,31 @@ import urllib.request
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import decky
+
+PLUGIN_VERSION = "1.2.0"
+
+
+def _load_updater_module():
+    candidates = []
+    try:
+        candidates.append(os.path.join(os.path.dirname(__file__), "updater.py"))
+    except NameError:
+        pass
+    plugin_dir = getattr(decky, "DECKY_PLUGIN_DIR", "")
+    if plugin_dir:
+        candidates.append(os.path.join(plugin_dir, "updater.py"))
+    for path in candidates:
+        if os.path.isfile(path):
+            spec = importlib.util.spec_from_file_location(
+                "friend_activity_updater", path
+            )
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    raise RuntimeError("modul updater tidak ditemukan")
+
+
+updater = _load_updater_module()
 
 CDP_HOST = "127.0.0.1"
 CDP_PORT = 8080
@@ -619,6 +645,155 @@ def rich_segments(node):
     return cleaned
 
 
+def safe_published_item_url(href):
+    value, parsed = parsed_community_url(href, 1024)
+    if parsed is None:
+        return ""
+    if (
+        parsed.scheme != "https"
+        or parsed.hostname != "steamcommunity.com"
+        or parsed.username
+        or parsed.password
+    ):
+        return ""
+    path = parsed.path.rstrip("/")
+    if re.fullmatch(r"/sharedfiles/filedetails", path, re.I):
+        item_id = (parse_qs(parsed.query).get("id") or [""])[0]
+        if item_id.isdigit():
+            return f"https://steamcommunity.com/sharedfiles/filedetails/?id={item_id}"
+        return ""
+    if re.fullmatch(r"/app/\d+/filedetails", path, re.I):
+        item_id = (parse_qs(parsed.query).get("id") or [""])[0]
+        if item_id.isdigit():
+            return f"https://steamcommunity.com{path}/?id={item_id}"
+        return ""
+    if re.fullmatch(r"/(?:profiles/\d+|id/[^/]+)/recommended/\d+", path, re.I):
+        return f"https://steamcommunity.com{path}/"
+    return ""
+
+
+def published_item_kind(type_text, classes):
+    text = clean_space(type_text).lower()
+    class_text = " ".join(classes).lower()
+    patterns = (
+        ("screenshot", r"screenshot|tangkapan layar"),
+        ("artwork", r"artwork|karya seni"),
+        ("guide", r"\bguide\b|panduan"),
+        ("review", r"\breview\b|ulasan"),
+        ("collection", r"collection|koleksi"),
+        ("video", r"\bvideo\b"),
+        ("workshop", r"workshop|mod\b|map\b|peta"),
+    )
+    for kind, pattern in patterns:
+        if re.search(pattern, text):
+            return kind
+    for kind, pattern in patterns:
+        if kind in class_text:
+            return kind
+    return "published"
+
+
+def published_game_name(type_text):
+    text = clean_space(type_text, 300)
+    match = re.search(
+        r"(?:screenshot|artwork|guide|review|collection|video|workshop item|item|"
+        r"tangkapan layar|karya seni|panduan|ulasan|koleksi)"
+        r"(?:\s+of|\s+for|\s+dari|\s+untuk)\s+(.+)$",
+        text,
+        re.I,
+    )
+    return clean_space(match.group(1), 160) if match else ""
+
+
+def larger_ugc_image(src):
+    src = safe_image(src)
+    if not src:
+        return ""
+    parsed = urlparse(src)
+    if "steamusercontent.com" not in (parsed.hostname or ""):
+        return src
+    query = parse_qs(parsed.query)
+    if "imw" in query:
+        query["imw"] = ["640"]
+    if "imh" in query:
+        query["imh"] = ["360"]
+    if "ima" in query:
+        query["ima"] = ["fit"]
+    query.pop("letterbox", None)
+    query.pop("imcolor", None)
+    return parsed._replace(query=urlencode(query, doseq=True)).geturl()
+
+
+def parse_published_item(block, headline):
+    box = find_first(block, by_class("dynamiclink_box"))
+    if box is None:
+        return None
+    url = safe_published_item_url(box.attrs.get("href", ""))
+    title_node = find_first(box, by_class("dynamiclink_name"))
+    type_node = find_first(box, by_class("dynamiclink_type"))
+    author_node = find_first(box, by_class("dynamiclink_author"))
+    author_name_node = find_first(box, by_class("dynamiclink_authorname"))
+    description_node = find_first(box, by_class("dynamiclink_description"))
+    preview_node = find_first(box, by_class("dynamiclink_preview"))
+    title = clean_space(node_text(title_node), 600) if title_node else ""
+    type_text = clean_space(node_text(type_node), 300) if type_node else ""
+    creator = ""
+    if author_name_node is not None:
+        creator = clean_space(node_text(author_name_node), 160)
+    elif author_node is not None:
+        creator = re.sub(
+            r"^(?:by|oleh)\s*:\s*",
+            "",
+            clean_space(node_text(author_node), 200),
+            flags=re.I,
+        )
+    creator_url = find_profile_url(author_node, creator) if author_node else ""
+    description = (
+        node_text(description_node)[:3000] if description_node else ""
+    )
+    appid = str(box.attrs.get("data-appid") or "")
+    if not appid.isdigit():
+        entry = find_first(block, by_class("blotter_entry"))
+        appid = str(entry.attrs.get("data-appid") or "") if entry else ""
+    if not appid.isdigit():
+        appid = ""
+    published_file_id = str(box.attrs.get("data-publishedfileid") or "")
+    if not published_file_id.isdigit():
+        match = re.search(r"[?&]id=(\d+)", url)
+        published_file_id = match.group(1) if match else ""
+    classes = []
+    current = box
+    while current is not None:
+        classes.extend(current.classes())
+        if current.has_class("blotter_block"):
+            break
+        current = current.parent
+    kind = published_item_kind(type_text, classes)
+    favorite = bool(
+        re.search(
+            r"added an item to their favorites|menambahkan item ke favorit|"
+            r"menambahkan .* ke daftar favorit",
+            headline or "",
+            re.I,
+        )
+    )
+    thumbnail = larger_ugc_image(img_src(preview_node)) if preview_node else ""
+    return {
+        "kind": kind,
+        "favorite": favorite,
+        "title": title,
+        "description": description,
+        "typeText": type_text,
+        "creator": creator,
+        "creatorUrl": creator_url,
+        "gameName": published_game_name(type_text),
+        "gameAppid": appid,
+        "url": url,
+        "thumbnail": thumbnail,
+        "publishedFileId": published_file_id,
+    }
+
+
 def parse_daily_rollup(block):
     rollup = find_first(block, by_class("blotter_daily_rollup"))
     if rollup is None:
@@ -846,8 +1021,14 @@ def parse_block(block, index):
     workshop_item = find_first(
         block, by_class("blotter_workshopitem")
     )
+    published_item = parse_published_item(block, headline)
     is_artwork = bool(
-        workshop_item is not None and workshop_item.has_class("artwork")
+        (published_item and published_item["kind"] == "artwork")
+        or (
+            not published_item
+            and workshop_item is not None
+            and workshop_item.has_class("artwork")
+        )
     )
     title_node = find_first(
         block, by_class("blotter_workshopitem_title")
@@ -859,6 +1040,9 @@ def parse_block(block, index):
     item_description = (
         node_text(description_node)[:3000] if description_node else ""
     )
+    if published_item:
+        item_title = published_item["title"] or item_title
+        item_description = published_item["description"] or item_description
 
     image_entries = []
 
@@ -877,6 +1061,14 @@ def parse_block(block, index):
                 return appid
         return appid_from_image(src)
 
+    if published_item and published_item["thumbnail"]:
+        image_entries.append(
+            (
+                published_item["thumbnail"],
+                published_item["kind"],
+                published_item["gameAppid"],
+            )
+        )
     for cls, kind in (
         ("blotter_workshopitem_preview", "artwork" if is_artwork else "workshop"),
         ("blotter_gamepurchase_logo", "game"),
@@ -919,7 +1111,7 @@ def parse_block(block, index):
     body = "\n".join(body_parts)[:3000]
     if is_group_announcement:
         body = clean_group_announcement_body(body)
-    if workshop_item is not None:
+    if workshop_item is not None or published_item:
         # Judul artwork dirender terpisah dan tebal di frontend.
         # Badan kartu cukup deskripsinya supaya judul tidak tampil dua kali.
         body = item_description
@@ -1019,6 +1211,20 @@ def parse_block(block, index):
         except ValueError:
             comment_count = 0
 
+    games = [] if daily else parse_game_refs(block)
+    if published_item and published_item["gameAppid"]:
+        known = {game["appid"] for game in games}
+        if published_item["gameAppid"] not in known:
+            games.append(
+                {
+                    "appid": published_item["gameAppid"],
+                    "name": published_item["gameName"],
+                }
+            )
+        elif published_item["gameName"]:
+            for game in games:
+                if game["appid"] == published_item["gameAppid"] and not game["name"]:
+                    game["name"] = published_item["gameName"]
     images = [entry[0] for entry in image_entries]
     image_kinds = [entry[1] for entry in image_entries]
     image_appids = [entry[2] for entry in image_entries]
@@ -1031,12 +1237,14 @@ def parse_block(block, index):
         "title": item_title,
         "artwork": is_artwork,
         "screenshot": "screenshot" in image_kinds,
+        "favorite": bool(published_item and published_item["favorite"]),
+        "publishedItem": published_item,
         "body": body,
         "links": body_links,
         "images": images[:4],
         "imageKinds": image_kinds[:4],
         "imageAppids": image_appids[:4],
-        "games": [] if daily else parse_game_refs(block),
+        "games": games,
         "voters": voters[:300],
         "voteCount": vote_count,
         "vote": vote_action,
@@ -1055,7 +1263,7 @@ def parse_blotter(blotter_html):
     items = []
     for i, block in enumerate(blocks):
         item = parse_block(block, i)
-        if item["headline"] or item["body"]:
+        if item["headline"] or item["body"] or item["title"] or item["publishedItem"]:
             items.append(item)
     return items
 
@@ -1479,6 +1687,71 @@ class Plugin:
     def __init__(self):
         self._analog_tokens = set()
         self._analog_task = None
+        self._update_lock = asyncio.Lock()
+        self._updater = None
+
+    def _plugin_dir(self):
+        return getattr(decky, "DECKY_PLUGIN_DIR", "") or os.path.dirname(
+            os.path.abspath(__file__)
+        )
+
+    def _runtime_dir(self):
+        return getattr(decky, "DECKY_PLUGIN_RUNTIME_DIR", "") or os.path.join(
+            os.path.expanduser("~"), "homebrew", "data", "Friend Activity"
+        )
+
+    def _current_version(self):
+        version = str(getattr(decky, "DECKY_PLUGIN_VERSION", "") or "")
+        if updater.parse_version(version):
+            return updater.version_text(version)
+        try:
+            with open(
+                os.path.join(self._plugin_dir(), "package.json"),
+                encoding="utf-8",
+            ) as handle:
+                version = json.load(handle).get("version", "")
+            return updater.version_text(version)
+        except Exception:
+            return PLUGIN_VERSION
+
+    def _get_updater(self):
+        if self._updater is None:
+            self._updater = updater.Updater(
+                self._current_version(),
+                self._plugin_dir(),
+                os.path.dirname(self._settings_path()),
+                self._runtime_dir(),
+                logger=decky.logger,
+            )
+        return self._updater
+
+    async def get_update_status(self, force=False):
+        async with self._update_lock:
+            return await asyncio.to_thread(
+                self._get_updater().check, bool(force)
+            )
+
+    async def prepare_update(self, expected_version=""):
+        async with self._update_lock:
+            try:
+                return await asyncio.to_thread(
+                    self._get_updater().prepare, str(expected_version or "")
+                )
+            except Exception as exc:
+                decky.logger.warning(
+                    "Friend Activity prepare update gagal %s", type(exc).__name__
+                )
+                return {"ok": False, "error": str(exc)[:300]}
+
+    async def discard_staged_update(self):
+        async with self._update_lock:
+            return await asyncio.to_thread(self._get_updater().discard)
+
+    async def mark_update_boot_ok(self, version=""):
+        async with self._update_lock:
+            return await asyncio.to_thread(
+                self._get_updater().mark_boot_ok, str(version or "")
+            )
 
     @staticmethod
     def _close_fd(fd):
@@ -1671,9 +1944,7 @@ class Plugin:
             "qamPosition": current["qamPosition"],
         })
         path = self._settings_path()
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(clean, fh)
+        updater.write_json_atomic(path, clean)
         decky.logger.info("Friend Activity setting disimpan %s", clean)
         return await self.get_settings()
 
@@ -1928,7 +2199,18 @@ class Plugin:
         return result
 
     async def _main(self):
-        decky.logger.info("Friend Activity backend siap")
+        try:
+            await asyncio.to_thread(
+                self._get_updater().restore_settings_if_needed
+            )
+        except Exception as exc:
+            decky.logger.warning(
+                "Friend Activity pemulihan settings gagal %s",
+                type(exc).__name__,
+            )
+        decky.logger.info(
+            "Friend Activity backend siap v%s", self._current_version()
+        )
 
     async def _unload(self):
         self._analog_tokens.clear()

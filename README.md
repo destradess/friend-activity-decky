@@ -14,7 +14,8 @@ Account names and avatars in the screenshot are anonymized.
 
 ## Features
 
-- Chronological friend activity, group announcements, screenshots, artwork, reviews, ownership updates, achievements, and daily activity
+- Chronological friend activity, group announcements, screenshots, artwork, reviews, favorite published items, ownership updates, achievements, and daily activity
+- GitHub release update notifications with a user confirmed in plugin update flow
 - Rate up and remove Rate up directly
 - Read and send comments, with immediate display after sending
 - Post a status with an optional Steam game tag
@@ -37,6 +38,8 @@ Friend Activity uses the Steam Community session already signed in to the Steam 
 The Python backend talks only to Steam client debugging on loopback. Community requests are locked to steamcommunity.com. The session identifier is read and used inside the authenticated Steam Community view for actions such as Rate up, comments, status posts, and deletions. It is never returned to the plugin frontend, written to plugin files, or logged.
 
 Feed HTML is parsed into text and Steam hosted images. Raw feed HTML is not rendered. Caption links are limited to HTTP and HTTPS addresses without embedded credentials. Steam catalog search for game tags uses a public Steam endpoint without account credentials.
+
+The updater checks only the latest stable release from destradess/friend-activity-decky through the GitHub API. It never installs silently. After the user presses Update, the backend downloads the matching release ZIP, verifies the GitHub SHA-256 digest and plugin structure, backs up settings and the current release ZIP for rollback, then hands the verified local ZIP to Decky Loader for its own confirmation, installation, and hot reload.
 
 The backend reads the local Steam virtual joystick only while the Friend Activity home panel is visible, so the analog sticks can scroll the feed quickly. It stops when the panel is hidden.
 
