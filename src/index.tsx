@@ -156,7 +156,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.2";
+const PLUGIN_VERSION = "1.2.3";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1047,6 +1047,11 @@ const SETTINGS_CARD = {
   borderRadius: "12px",
   background: "rgba(255,255,255,0.055)",
   boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+};
+const SETTINGS_COMPACT_CARD = {
+  ...SETTINGS_CARD,
+  gap: "0",
+  padding: "7px 10px",
 };
 const squareStyle = (size: number, radius = 4) => ({
   width: `${size}px`,
@@ -4667,10 +4672,10 @@ function Content(props: { qam?: boolean } = {}) {
                     node,
                   ),
               } as any)}
-              style={SETTINGS_CARD}
+              style={SETTINGS_COMPACT_CARD}
             >
               <style>
-                {`.friend-activity-language-row > div::after, .friend-activity-qam-tab-card > div::after { content: none !important; display: none !important; } .friend-activity-language-row > div > div:first-child { width: 64px !important; min-width: 64px !important; flex: 0 0 64px !important; white-space: nowrap !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 140px !important; min-width: 140px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }`}
+                {`.friend-activity-language-row > div::after, .friend-activity-qam-tab-card > div::after { content: none !important; display: none !important; } .friend-activity-language-row > div, .friend-activity-qam-tab-card > div { min-height: 0 !important; padding-top: 3px !important; padding-bottom: 3px !important; } .friend-activity-language-row > div > div:first-child { width: 64px !important; min-width: 64px !important; flex: 0 0 64px !important; white-space: nowrap !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 140px !important; min-width: 140px !important; height: 34px !important; min-height: 34px !important; margin-left: 4px !important; padding: 7px 10px !important; box-sizing: border-box !important; font-size: 12px !important; line-height: 18px !important; }`}
               </style>
                                 <AnyDropdown
                     label={
@@ -4717,7 +4722,7 @@ function Content(props: { qam?: boolean } = {}) {
               className="friend-activity-settings-card friend-activity-qam-tab-card"
               flow-children="column"
               noFocusRing
-              style={SETTINGS_CARD}
+              style={SETTINGS_COMPACT_CARD}
             >
             <ToggleField
               label={
