@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import decky
 
-PLUGIN_VERSION = "1.2.5"
+PLUGIN_VERSION = "1.2.6"
 
 
 def _load_updater_module():
@@ -620,24 +620,139 @@ def parse_game_refs(block):
     return [refs[appid] for appid in order[:12]]
 
 
-def avatar_src(node):
-    """Ambil avatar asli, bukan bingkai animasi di cabang sebelahnya.
+PROFILE_ITEM_PATH_RE = re.compile(
+    r"^/(?:community_assets/images/items|steamcommunity/public/images/items)"
+    r"/\d+/[0-9a-f]{32,64}\.(png|gif|jpg|jpeg|webp)$",
+    re.I,
+)
+PROFILE_ITEM_HOSTS = ("steamstatic.com", "akamaihd.net")
 
-    Steam menaruh class profile_avatar_frame pada div induk, bukan img.
-    Versi reduced motion biasanya jpg statis kecil, jadi lebih kokoh
-    untuk panel daripada gif animasi besar.
-    """
-    if node is None:
+
+def safe_profile_item_image(url, extensions):
+    """Terima hanya aset item profil resmi Steam dengan pola ketat."""
+    value = html_lib.unescape(str(url or "")).strip()
+    if value.startswith("//"):
+        value = "https:" + value
+    elif value.startswith("http://"):
+        value = "https://" + value[len("http://"):]
+    if not value or len(value) > 512 or re.search(r"[\s\x00-\x1f\x7f]", value):
         return ""
+    parsed = urlparse(value)
+    host = parsed.hostname or ""
+    match = PROFILE_ITEM_PATH_RE.fullmatch(parsed.path or "")
+    if (
+        parsed.scheme != "https"
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or not any(host == item or host.endswith("." + item) for item in PROFILE_ITEM_HOSTS)
+        or not match
+        or match.group(1).lower() not in extensions
+    ):
+        return ""
+    return parsed._replace(fragment="").geturl()
+
+
+def srcset_candidates(node):
+    values = []
+    for part in node.attrs.get("srcset", "").split(","):
+        bits = part.strip().split()
+        if bits:
+            values.append(bits[0])
+    return values
+
+
+def picture_candidates(node, frame):
+    reduced = []
+    normal = []
+    if node is None:
+        return reduced, normal
     for source in find_all(node, by_tag("source")):
-        if inside_avatar_frame(source):
+        if inside_avatar_frame(source) != frame:
             continue
-        if "prefers-reduced-motion" not in source.attrs.get("media", ""):
-            continue
-        candidate = srcset_candidate(source)
+        target = (
+            reduced
+            if "prefers-reduced-motion" in source.attrs.get("media", "")
+            else normal
+        )
+        target.extend(srcset_candidates(source))
+    return reduced, normal
+
+
+def first_safe_profile_item(values, extensions):
+    for value in values:
+        candidate = safe_profile_item_image(value, extensions)
         if candidate:
             return candidate
-    return img_src(node)
+    return ""
+
+
+def avatar_assets(node):
+    """Pisahkan avatar statis, avatar animasi, dan frame Steam.
+
+    Markup Steam memakai picture dengan sumber reduced motion untuk
+    gambar diam. Avatar animasi berada pada img picture di luar frame,
+    sedangkan frame berada di profile_avatar_frame sebagai overlay.
+    """
+    assets = {"avatar": ""}
+    if node is None:
+        return assets
+
+    frame_node = find_first(node, by_class("profile_avatar_frame"))
+    if frame_node is not None:
+        reduced, normal = picture_candidates(frame_node, True)
+        frame_values = list(normal)
+        for img in find_all(frame_node, by_tag("img")):
+            frame_values.extend(srcset_candidates(img))
+            if img.attrs.get("src"):
+                frame_values.append(img.attrs["src"])
+        frame = first_safe_profile_item(frame_values, ("png", "gif", "webp"))
+        frame_static = first_safe_profile_item(
+            reduced, ("png", "gif", "jpg", "jpeg", "webp")
+        )
+        if frame:
+            assets["avatarFrame"] = frame
+        if frame_static and frame_static != frame:
+            assets["avatarFrameStatic"] = frame_static
+
+    reduced, normal = picture_candidates(node, False)
+    static = ""
+    for value in reduced:
+        candidate = safe_image(value)
+        if candidate:
+            static = candidate
+            break
+    animated_values = list(normal)
+    plain_values = []
+    for img in find_all(node, by_tag("img")):
+        if inside_avatar_frame(img):
+            continue
+        values = srcset_candidates(img)
+        if img.attrs.get("src"):
+            values.append(img.attrs["src"])
+        animated_values.extend(values)
+        plain_values.extend(values)
+    animated = first_safe_profile_item(animated_values, ("gif", "png", "webp"))
+    if not static:
+        plain_candidates = [
+            candidate
+            for value in plain_values
+            if (candidate := safe_image(value)) and candidate != animated
+        ]
+        static = next(
+            (candidate for candidate in plain_candidates if "_medium." in candidate),
+            plain_candidates[0] if plain_candidates else "",
+        )
+    if not static:
+        static = img_src(node)
+    assets["avatar"] = static
+    if animated and animated != static:
+        assets["avatarAnimated"] = animated
+    return assets
+
+
+def avatar_src(node):
+    return avatar_assets(node)["avatar"]
 
 
 def rich_segments(node):
@@ -884,7 +999,8 @@ def parse_daily_rollup(block):
         avatar_holder = find_first(
             line, by_class("blotter_rollup_avatar")
         )
-        avatar = avatar_src(avatar_holder)
+        avatar_data = avatar_assets(avatar_holder)
+        avatar = avatar_data["avatar"]
         status = "offline"
         status_node = find_first(
             line, by_class("blotter_playerAvatarSmall")
@@ -917,7 +1033,7 @@ def parse_daily_rollup(block):
             if inside_avatar_frame(img):
                 continue
             src = img_candidate(img)
-            if not src or src == avatar:
+            if not src or src in avatar_data.values():
                 continue
             title = clean_space(img.attrs.get("title", ""))
             achievements.append({"src": src, "title": title[:240]})
@@ -932,7 +1048,7 @@ def parse_daily_rollup(block):
         entries.append(
             {
                 "author": author[:120],
-                "avatar": avatar,
+                **avatar_data,
                 "profileUrl": profile_url,
                 "status": status,
                 "segments": segments,
@@ -997,7 +1113,7 @@ def parse_comments(block):
             {
                 "id": comment_id,
                 "author": comment_author,
-                "avatar": avatar_src(avatar_node),
+                **avatar_assets(avatar_node),
                 "profileUrl": find_profile_url(author_node, comment_author)
                 or find_profile_url(avatar_node, comment_author),
                 "time": time_text,
@@ -1073,6 +1189,7 @@ def parse_block(block, index):
     author_block = find_first(block, by_class("blotter_author_block"))
     author = ""
     avatar = ""
+    avatar_data = {"avatar": ""}
     profile_url = ""
     headline = ""
     is_group_announcement = False
@@ -1081,7 +1198,8 @@ def parse_block(block, index):
         avatar_holder = find_first(
             author_block, by_class("blotter_avatar_holder")
         )
-        avatar = avatar_src(avatar_holder)
+        avatar_data = avatar_assets(avatar_holder)
+        avatar = avatar_data["avatar"]
         headline = node_text(author_block)
         links = find_all(author_block, lambda n: n.tag == "a" and node_text(n))
         if links:
@@ -1103,9 +1221,11 @@ def parse_block(block, index):
             group_avatar_holder = find_first(
                 block, by_class("blotter_group_container")
             )
-            avatar = avatar_src(group_avatar_holder)
+            avatar_data = avatar_assets(group_avatar_holder)
+            avatar = avatar_data["avatar"]
             if not avatar and group_header.parent is not None:
-                avatar = avatar_src(group_header.parent)
+                avatar_data = avatar_assets(group_header.parent)
+                avatar = avatar_data["avatar"]
             profile_url = (
                 find_profile_url(group_avatar_holder, author)
                 or find_profile_url(group_header, author)
@@ -1114,7 +1234,12 @@ def parse_block(block, index):
     if daily and not headline:
         headline = "Aktivitas harian"
         author = "Aktivitas harian"
-        avatar = daily[0].get("avatar", "")
+        avatar_data = {
+            key: daily[0][key]
+            for key in ("avatar", "avatarAnimated", "avatarFrame", "avatarFrameStatic")
+            if daily[0].get(key)
+        }
+        avatar = avatar_data.get("avatar", "")
 
     workshop_item = find_first(
         block, by_class("blotter_workshopitem")
@@ -1182,7 +1307,7 @@ def parse_block(block, index):
     ):
         for holder in find_all(block, lambda n, c=cls: n.has_class(c)):
             src = img_src(holder)
-            if src and src != avatar and src not in [e[0] for e in image_entries]:
+            if src and src not in avatar_data.values() and src not in [e[0] for e in image_entries]:
                 image_entries.append((src, kind, holder_appid(holder, src)))
     if not image_entries:
         for img in find_all(block, by_tag("img")):
@@ -1342,7 +1467,7 @@ def parse_block(block, index):
     return {
         "key": f"{index}-{thread or (vote_action or {}).get('id', '')}-{headline[:40]}",
         "author": author[:120],
-        "avatar": avatar,
+        **avatar_data,
         "profileUrl": profile_url,
         "headline": headline[:600],
         "title": item_title,
@@ -1403,16 +1528,35 @@ FEED_JS = """
     if (appid && name) apps.push({appid, name});
   });
   const profileBlock = document.querySelector('.profile_link_block');
-  let ownerImg = profileBlock ? profileBlock.querySelector('.blotter_avatar_holder img') : null;
-  if (!ownerImg) {
-    ownerImg = [...document.querySelectorAll('.blotter_poststatus_avatar img')]
-      .find(img => !img.closest('.profile_avatar_frame')) || null;
-  }
-  const ownerAvatar = ownerImg ? (ownerImg.currentSrc || ownerImg.src || '') : '';
+  const ownerHolder = (profileBlock && profileBlock.querySelector('.blotter_avatar_holder')) ||
+    document.querySelector('.blotter_poststatus_avatar') || profileBlock;
+  const firstSrcset = value => String(value || '').split(',')[0].trim().split(/\\s+/)[0] || '';
+  const pictureValues = frame => {
+    const reduced = [];
+    const normal = [];
+    if (!ownerHolder) return {reduced, normal};
+    ownerHolder.querySelectorAll('source').forEach(source => {
+      if (!!source.closest('.profile_avatar_frame') !== frame) return;
+      const value = firstSrcset(source.getAttribute('srcset'));
+      if (!value) return;
+      if ((source.media || '').includes('prefers-reduced-motion')) reduced.push(value);
+      else normal.push(value);
+    });
+    return {reduced, normal};
+  };
+  const avatarPictures = pictureValues(false);
+  const framePictures = pictureValues(true);
+  const avatarImgs = ownerHolder ? [...ownerHolder.querySelectorAll('img')].filter(img => !img.closest('.profile_avatar_frame')) : [];
+  const frameImgs = ownerHolder ? [...ownerHolder.querySelectorAll('.profile_avatar_frame img')] : [];
+  const imgValues = imgs => imgs.flatMap(img => [firstSrcset(img.getAttribute('srcset')), img.getAttribute('src') || '']).filter(Boolean);
+  const ownerAvatar = avatarPictures.reduced[0] || imgValues(avatarImgs).find(value => /\\.(jpg|jpeg)(?:[?#]|$)/i.test(value)) || imgValues(avatarImgs)[0] || '';
+  const ownerAvatarAnimated = [...avatarPictures.normal, ...imgValues(avatarImgs)].find(value => value !== ownerAvatar && /\\.(gif|png|webp)(?:[?#]|$)/i.test(value)) || '';
+  const ownerAvatarFrame = framePictures.normal[0] || imgValues(frameImgs)[0] || '';
+  const ownerAvatarFrameStatic = framePictures.reduced.find(value => value !== ownerAvatarFrame) || '';
   const ownerName = profileBlock ? (profileBlock.innerText || '').trim().split(String.fromCharCode(10))[0].trim() : '';
-  const ownerProfileLink = profileBlock ? profileBlock.querySelector('a[href]') : (ownerImg ? ownerImg.closest('a[href]') : null);
+  const ownerProfileLink = profileBlock ? profileBlock.querySelector('a[href]') : (avatarImgs[0] ? avatarImgs[0].closest('a[href]') : null);
   const ownerProfileUrl = ownerProfileLink ? ownerProfileLink.href : '';
-  return JSON.stringify({ok:true, html:j.blotter_html || '', next, apps:apps.slice(0,60), ownerAvatar, ownerName, ownerProfileUrl});
+  return JSON.stringify({ok:true, html:j.blotter_html || '', next, apps:apps.slice(0,60), ownerAvatar, ownerAvatarAnimated, ownerAvatarFrame, ownerAvatarFrameStatic, ownerName, ownerProfileUrl});
 })()
 """
 
@@ -2078,7 +2222,7 @@ class Plugin:
                 "message": "feed belum bisa dibaca, sesi Community belum masuk",
             }
         items = await inline_avatars(parse_blotter(data.get("html", "")))
-        owner_avatar = data.get("ownerAvatar", "")
+        owner_avatar = safe_image(data.get("ownerAvatar", ""))
         if re.fullmatch(
             r"https://avatars\.akamai\.steamstatic\.com/[0-9a-f]+\.jpg",
             owner_avatar or "",
@@ -2086,12 +2230,25 @@ class Plugin:
             owner_avatar = owner_avatar[:-4] + "_medium.jpg"
         if owner_avatar:
             owner_avatar = await asyncio.to_thread(avatar_data_uri, owner_avatar)
+        owner_avatar_animated = safe_profile_item_image(
+            data.get("ownerAvatarAnimated", ""), ("gif", "png", "webp")
+        )
+        owner_avatar_frame = safe_profile_item_image(
+            data.get("ownerAvatarFrame", ""), ("png", "gif", "webp")
+        )
+        owner_avatar_frame_static = safe_profile_item_image(
+            data.get("ownerAvatarFrameStatic", ""),
+            ("png", "gif", "jpg", "jpeg", "webp"),
+        )
         return {
             "ok": True,
             "items": items,
             "next": data.get("next"),
             "apps": await enrich_tag_apps(data.get("apps", []), language),
             "ownerAvatar": owner_avatar,
+            "ownerAvatarAnimated": owner_avatar_animated,
+            "ownerAvatarFrame": owner_avatar_frame,
+            "ownerAvatarFrameStatic": owner_avatar_frame_static,
             "ownerName": data.get("ownerName", ""),
             "ownerProfileUrl": safe_profile_url(data.get("ownerProfileUrl", "")),
         }

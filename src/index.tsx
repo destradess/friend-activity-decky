@@ -41,6 +41,9 @@ type FeedComment = {
   id?: string;
   author: string;
   avatar: string;
+  avatarAnimated?: string;
+  avatarFrame?: string;
+  avatarFrameStatic?: string;
   profileUrl?: string;
   time: string;
   text: string;
@@ -68,6 +71,9 @@ type BodyLink = {
 type DailyEntry = {
   author: string;
   avatar: string;
+  avatarAnimated?: string;
+  avatarFrame?: string;
+  avatarFrameStatic?: string;
   profileUrl?: string;
   status: string;
   segments: DailySegment[];
@@ -78,6 +84,9 @@ type FeedItem = {
   key: string;
   author: string;
   avatar: string;
+  avatarAnimated?: string;
+  avatarFrame?: string;
+  avatarFrameStatic?: string;
   profileUrl?: string;
   headline: string;
   title?: string;
@@ -122,6 +131,9 @@ type FeedResult = {
   next?: string | null;
   apps?: TagApp[];
   ownerAvatar?: string;
+  ownerAvatarAnimated?: string;
+  ownerAvatarFrame?: string;
+  ownerAvatarFrameStatic?: string;
   ownerName?: string;
   ownerProfileUrl?: string;
 };
@@ -164,7 +176,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.5";
+const PLUGIN_VERSION = "1.2.6";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1172,39 +1184,163 @@ function InlineLink(props: {
   );
 }
 
-function Avatar(props: { src: string; name: string; size: number }) {
+const PROFILE_ITEM_IMAGE_RE =
+  /^https:\/\/(?:[a-z0-9-]+\.)*(?:steamstatic\.com|akamaihd\.net)\/(?:community_assets\/images\/items|steamcommunity\/public\/images\/items)\/\d+\/[0-9a-f]{32,64}\.(?:png|gif|jpg|jpeg|webp)$/i;
+
+function safeProfileItemImage(value?: string) {
+  return value && PROFILE_ITEM_IMAGE_RE.test(value) ? value : "";
+}
+
+function Avatar(props: {
+  src: string;
+  animatedSrc?: string;
+  frameSrc?: string;
+  frameStaticSrc?: string;
+  name: string;
+  size: number;
+}) {
   const [failed, setFailed] = useState(false);
+  const [animatedFailed, setAnimatedFailed] = useState(false);
+  const [frameFailed, setFrameFailed] = useState(false);
+  const [nearViewport, setNearViewport] = useState(
+    typeof IntersectionObserver === "undefined",
+  );
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const animatedSrc = safeProfileItemImage(props.animatedSrc);
+  const frameSrc = safeProfileItemImage(props.frameSrc);
+  const frameStaticSrc = safeProfileItemImage(props.frameStaticSrc);
   useEffect(() => setFailed(false), [props.src]);
-  const initial = (props.name || "?").trim().charAt(0).toUpperCase() || "?";
-  if (!props.src || failed) {
-    return (
-      <div
-        style={{
-          ...squareStyle(props.size),
-          background: "rgba(255,255,255,0.14)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          fontWeight: 700,
-          fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
-        }}
-      >
-        {initial}
-      </div>
+  useEffect(() => setAnimatedFailed(false), [animatedSrc]);
+  useEffect(() => setFrameFailed(false), [frameSrc, frameStaticSrc]);
+  useEffect(() => {
+    const element = rootRef.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setNearViewport(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]) setNearViewport(entries[0].isIntersecting);
+      },
+      { rootMargin: "180px 0px", threshold: 0 },
     );
-  }
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  const initial = (props.name || "?").trim().charAt(0).toUpperCase() || "?";
+  const showAnimated = Boolean(animatedSrc && !animatedFailed && nearViewport);
+  const frameDisplaySrc = nearViewport ? frameSrc : frameStaticSrc;
+  const showFrame = Boolean(frameDisplaySrc && !frameFailed);
   return (
-    <img
-      src={props.src}
-      alt=""
-      onError={() => setFailed(true)}
+    <div
+      ref={rootRef}
+      className="friend-activity-avatar"
+      data-avatar-animated={showAnimated ? "true" : undefined}
+      data-avatar-frame={showFrame ? "true" : undefined}
       style={{
         ...squareStyle(props.size),
-        objectFit: "cover",
-        display: "block",
-        background: SURFACE,
+        position: "relative",
+        overflow: "visible",
+        lineHeight: 0,
       }}
-    />
+    >
+      {!props.src || failed ? (
+        <div
+          style={{
+            ...squareStyle(props.size),
+            background: "rgba(255,255,255,0.14)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            fontWeight: 700,
+            fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
+            lineHeight: 1,
+          }}
+        >
+          {initial}
+        </div>
+      ) : (
+        <img
+          src={props.src}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          onError={() => setFailed(true)}
+          style={{
+            ...squareStyle(props.size),
+            objectFit: "cover",
+            display: "block",
+            background: SURFACE,
+          }}
+        />
+      )}
+      {showAnimated ? (
+        <picture
+          className="friend-activity-avatar-animated"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            pointerEvents: "none",
+          }}
+        >
+          {props.src && !failed ? (
+            <source
+              media="(prefers-reduced-motion: reduce)"
+              srcSet={props.src}
+            />
+          ) : null}
+          <img
+            src={animatedSrc}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setAnimatedFailed(true)}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+            }}
+          />
+        </picture>
+      ) : null}
+      {showFrame ? (
+        <picture
+          className="friend-activity-avatar-frame"
+          style={{
+            position: "absolute",
+            left: "-10.87%",
+            top: "-10.87%",
+            width: "121.74%",
+            height: "121.74%",
+            pointerEvents: "none",
+            zIndex: 2,
+          }}
+        >
+          {frameStaticSrc ? (
+            <source
+              media="(prefers-reduced-motion: reduce)"
+              srcSet={frameStaticSrc}
+            />
+          ) : null}
+          <img
+            src={frameDisplaySrc}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            onError={() => setFrameFailed(true)}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+              display: "block",
+            }}
+          />
+        </picture>
+      ) : null}
+    </div>
   );
 }
 
@@ -2976,7 +3112,14 @@ function DailyRows(props: { entries: DailyEntry[]; t: Strings }) {
                   lineHeight: 0,
                 }}
               >
-                <Avatar src={entry.avatar} name={entry.author} size={32} />
+                <Avatar
+                  src={entry.avatar}
+                  animatedSrc={entry.avatarAnimated}
+                  frameSrc={entry.avatarFrame}
+                  frameStaticSrc={entry.avatarFrameStatic}
+                  name={entry.author}
+                  size={32}
+                />
               </div>
             </ProfileLink>
             <div
@@ -3374,7 +3517,14 @@ function Card(props: {
                   flexShrink: 0,
                 }}
               >
-                <Avatar src={item.avatar} name={item.author} size={36} />
+                <Avatar
+                  src={item.avatar}
+                  animatedSrc={item.avatarAnimated}
+                  frameSrc={item.avatarFrame}
+                  frameStaticSrc={item.avatarFrameStatic}
+                  name={item.author}
+                  size={36}
+                />
               </ProfileLink>
               <div style={{ minWidth: 0, lineHeight: 1.3 }}>
                 <ProfileLink
@@ -3756,7 +3906,14 @@ function Card(props: {
                   alignSelf: "flex-start",
                 }}
               >
-                <Avatar src={c.avatar} name={c.author} size={24} />
+                <Avatar
+                  src={c.avatar}
+                  animatedSrc={c.avatarAnimated}
+                  frameSrc={c.avatarFrame}
+                  frameStaticSrc={c.avatarFrameStatic}
+                  name={c.author}
+                  size={24}
+                />
               </ProfileLink>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontWeight: 700, lineHeight: 1.35 }}>
@@ -3889,7 +4046,14 @@ function Content(props: { qam?: boolean } = {}) {
   );
   const tagApp = selectedTag?.appid || "0";
   const tagModalOpen = useRef(false);
-  const [owner, setOwner] = useState({ avatar: "", name: "", profileUrl: "" });
+  const [owner, setOwner] = useState({
+    avatar: "",
+    avatarAnimated: "",
+    avatarFrame: "",
+    avatarFrameStatic: "",
+    name: "",
+    profileUrl: "",
+  });
   const [showSettings, setShowSettings] = useState(false);
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(
     currentUpdateStatus,
@@ -4153,9 +4317,20 @@ function Content(props: { qam?: boolean } = {}) {
     });
     setNext(result.next || null);
     if (result.apps && result.apps.length) setApps(result.apps);
-    if (result.ownerAvatar || result.ownerName || result.ownerProfileUrl) {
+    if (
+      result.ownerAvatar ||
+      result.ownerAvatarAnimated ||
+      result.ownerAvatarFrame ||
+      result.ownerAvatarFrameStatic ||
+      result.ownerName ||
+      result.ownerProfileUrl
+    ) {
       setOwner((prev) => ({
         avatar: result.ownerAvatar || prev.avatar,
+        avatarAnimated: result.ownerAvatarAnimated || prev.avatarAnimated,
+        avatarFrame: result.ownerAvatarFrame || prev.avatarFrame,
+        avatarFrameStatic:
+          result.ownerAvatarFrameStatic || prev.avatarFrameStatic,
         name: result.ownerName || prev.name,
         profileUrl: result.ownerProfileUrl || prev.profileUrl,
       }));
@@ -5049,7 +5224,14 @@ function Content(props: { qam?: boolean } = {}) {
                 flexShrink: 0,
               }}
             >
-              <Avatar src={owner.avatar} name={owner.name || "?"} size={40} />
+              <Avatar
+                src={owner.avatar}
+                animatedSrc={owner.avatarAnimated}
+                frameSrc={owner.avatarFrame}
+                frameStaticSrc={owner.avatarFrameStatic}
+                name={owner.name || "?"}
+                size={40}
+              />
             </ProfileLink>
             <div
               className="friend-activity-status-field"

@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.5";
+const PLUGIN_VERSION = "1.2.6";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1003,27 +1003,83 @@ function InlineLink(props) {
             ...(props.style || {}),
         }, children: props.children }));
 }
+const PROFILE_ITEM_IMAGE_RE = /^https:\/\/(?:[a-z0-9-]+\.)*(?:steamstatic\.com|akamaihd\.net)\/(?:community_assets\/images\/items|steamcommunity\/public\/images\/items)\/\d+\/[0-9a-f]{32,64}\.(?:png|gif|jpg|jpeg|webp)$/i;
+function safeProfileItemImage(value) {
+    return value && PROFILE_ITEM_IMAGE_RE.test(value) ? value : "";
+}
 function Avatar(props) {
     const [failed, setFailed] = SP_REACT.useState(false);
+    const [animatedFailed, setAnimatedFailed] = SP_REACT.useState(false);
+    const [frameFailed, setFrameFailed] = SP_REACT.useState(false);
+    const [nearViewport, setNearViewport] = SP_REACT.useState(typeof IntersectionObserver === "undefined");
+    const rootRef = SP_REACT.useRef(null);
+    const animatedSrc = safeProfileItemImage(props.animatedSrc);
+    const frameSrc = safeProfileItemImage(props.frameSrc);
+    const frameStaticSrc = safeProfileItemImage(props.frameStaticSrc);
     SP_REACT.useEffect(() => setFailed(false), [props.src]);
+    SP_REACT.useEffect(() => setAnimatedFailed(false), [animatedSrc]);
+    SP_REACT.useEffect(() => setFrameFailed(false), [frameSrc, frameStaticSrc]);
+    SP_REACT.useEffect(() => {
+        const element = rootRef.current;
+        if (!element || typeof IntersectionObserver === "undefined") {
+            setNearViewport(true);
+            return;
+        }
+        const observer = new IntersectionObserver((entries) => {
+            if (entries[0])
+                setNearViewport(entries[0].isIntersecting);
+        }, { rootMargin: "180px 0px", threshold: 0 });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
     const initial = (props.name || "?").trim().charAt(0).toUpperCase() || "?";
-    if (!props.src || failed) {
-        return (SP_JSX.jsx("div", { style: {
-                ...squareStyle(props.size),
-                background: "rgba(255,255,255,0.14)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontWeight: 700,
-                fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
-            }, children: initial }));
-    }
-    return (SP_JSX.jsx("img", { src: props.src, alt: "", onError: () => setFailed(true), style: {
+    const showAnimated = Boolean(animatedSrc && !animatedFailed && nearViewport);
+    const frameDisplaySrc = nearViewport ? frameSrc : frameStaticSrc;
+    const showFrame = Boolean(frameDisplaySrc && !frameFailed);
+    return (SP_JSX.jsxs("div", { ref: rootRef, className: "friend-activity-avatar", "data-avatar-animated": showAnimated ? "true" : undefined, "data-avatar-frame": showFrame ? "true" : undefined, style: {
             ...squareStyle(props.size),
-            objectFit: "cover",
-            display: "block",
-            background: SURFACE,
-        } }));
+            position: "relative",
+            overflow: "visible",
+            lineHeight: 0,
+        }, children: [!props.src || failed ? (SP_JSX.jsx("div", { style: {
+                    ...squareStyle(props.size),
+                    background: "rgba(255,255,255,0.14)",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 700,
+                    fontSize: `${Math.max(11, Math.round(props.size * 0.45))}px`,
+                    lineHeight: 1,
+                }, children: initial })) : (SP_JSX.jsx("img", { src: props.src, alt: "", loading: "lazy", decoding: "async", onError: () => setFailed(true), style: {
+                    ...squareStyle(props.size),
+                    objectFit: "cover",
+                    display: "block",
+                    background: SURFACE,
+                } })), showAnimated ? (SP_JSX.jsxs("picture", { className: "friend-activity-avatar-animated", style: {
+                    position: "absolute",
+                    inset: 0,
+                    width: "100%",
+                    height: "100%",
+                    pointerEvents: "none",
+                }, children: [props.src && !failed ? (SP_JSX.jsx("source", { media: "(prefers-reduced-motion: reduce)", srcSet: props.src })) : null, SP_JSX.jsx("img", { src: animatedSrc, alt: "", loading: "lazy", decoding: "async", onError: () => setAnimatedFailed(true), style: {
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "cover",
+                            display: "block",
+                        } })] })) : null, showFrame ? (SP_JSX.jsxs("picture", { className: "friend-activity-avatar-frame", style: {
+                    position: "absolute",
+                    left: "-10.87%",
+                    top: "-10.87%",
+                    width: "121.74%",
+                    height: "121.74%",
+                    pointerEvents: "none",
+                    zIndex: 2,
+                }, children: [frameStaticSrc ? (SP_JSX.jsx("source", { media: "(prefers-reduced-motion: reduce)", srcSet: frameStaticSrc })) : null, SP_JSX.jsx("img", { src: frameDisplaySrc, alt: "", loading: "lazy", decoding: "async", onError: () => setFrameFailed(true), style: {
+                            width: "100%",
+                            height: "100%",
+                            objectFit: "contain",
+                            display: "block",
+                        } })] })) : null] }));
 }
 function activityText(item, t) {
     if (item.favorite && t)
@@ -2200,7 +2256,7 @@ function DailyRows(props) {
                                     boxShadow: `0 0 0 2px ${statusColor(entry.status)}`,
                                     flexShrink: 0,
                                     lineHeight: 0,
-                                }, children: SP_JSX.jsx(Avatar, { src: entry.avatar, name: entry.author, size: 32 }) }) }), SP_JSX.jsxs("div", { style: {
+                                }, children: SP_JSX.jsx(Avatar, { src: entry.avatar, animatedSrc: entry.avatarAnimated, frameSrc: entry.avatarFrame, frameStaticSrc: entry.avatarFrameStatic, name: entry.author, size: 32 }) }) }), SP_JSX.jsxs("div", { style: {
                                 minWidth: 0,
                                 fontSize: "13px",
                                 lineHeight: 1.45,
@@ -2446,7 +2502,7 @@ function Card(props) {
                                 padding: "2px",
                                 margin: "-2px",
                                 flexShrink: 0,
-                            }, children: SP_JSX.jsx(Avatar, { src: item.avatar, name: item.author, size: 36 }) }), SP_JSX.jsxs("div", { style: { minWidth: 0, lineHeight: 1.3 }, children: [SP_JSX.jsx(ProfileLink, { url: item.profileUrl, name: item.author, openProfileText: props.t.openProfile, style: {
+                            }, children: SP_JSX.jsx(Avatar, { src: item.avatar, animatedSrc: item.avatarAnimated, frameSrc: item.avatarFrame, frameStaticSrc: item.avatarFrameStatic, name: item.author, size: 36 }) }), SP_JSX.jsxs("div", { style: { minWidth: 0, lineHeight: 1.3 }, children: [SP_JSX.jsx(ProfileLink, { url: item.profileUrl, name: item.author, openProfileText: props.t.openProfile, style: {
                                         display: "inline-flex",
                                         fontWeight: 700,
                                         fontSize: "14px",
@@ -2571,7 +2627,7 @@ function Card(props) {
                                     margin: "-2px",
                                     flexShrink: 0,
                                     alignSelf: "flex-start",
-                                }, children: SP_JSX.jsx(Avatar, { src: c.avatar, name: c.author, size: 24 }) }), SP_JSX.jsxs("div", { style: { minWidth: 0, flex: 1 }, children: [SP_JSX.jsxs("div", { style: { fontWeight: 700, lineHeight: 1.35 }, children: [SP_JSX.jsx(ProfileLink, { url: c.profileUrl, name: c.author, openProfileText: props.t.openProfile, style: { display: "inline-flex", fontWeight: 700 }, children: c.author }), " ", SP_JSX.jsx("span", { style: { fontWeight: 400, opacity: 0.65 }, children: c.time })] }), SP_JSX.jsx(NavBlock, { label: `${c.author} ${c.text}`, style: { padding: "2px", margin: "0 -2px" }, children: SP_JSX.jsx("div", { style: {
+                                }, children: SP_JSX.jsx(Avatar, { src: c.avatar, animatedSrc: c.avatarAnimated, frameSrc: c.avatarFrame, frameStaticSrc: c.avatarFrameStatic, name: c.author, size: 24 }) }), SP_JSX.jsxs("div", { style: { minWidth: 0, flex: 1 }, children: [SP_JSX.jsxs("div", { style: { fontWeight: 700, lineHeight: 1.35 }, children: [SP_JSX.jsx(ProfileLink, { url: c.profileUrl, name: c.author, openProfileText: props.t.openProfile, style: { display: "inline-flex", fontWeight: 700 }, children: c.author }), " ", SP_JSX.jsx("span", { style: { fontWeight: 400, opacity: 0.65 }, children: c.time })] }), SP_JSX.jsx(NavBlock, { label: `${c.author} ${c.text}`, style: { padding: "2px", margin: "0 -2px" }, children: SP_JSX.jsx("div", { style: {
                                                 whiteSpace: "pre-wrap",
                                                 lineHeight: 1.45,
                                                 marginTop: "2px",
@@ -2623,7 +2679,14 @@ function Content(props = {}) {
     const [selectedTag, setSelectedTag] = SP_REACT.useState(currentTagSelection);
     const tagApp = selectedTag?.appid || "0";
     const tagModalOpen = SP_REACT.useRef(false);
-    const [owner, setOwner] = SP_REACT.useState({ avatar: "", name: "", profileUrl: "" });
+    const [owner, setOwner] = SP_REACT.useState({
+        avatar: "",
+        avatarAnimated: "",
+        avatarFrame: "",
+        avatarFrameStatic: "",
+        name: "",
+        profileUrl: "",
+    });
     const [showSettings, setShowSettings] = SP_REACT.useState(false);
     const [updateStatus, setUpdateStatus] = SP_REACT.useState(currentUpdateStatus);
     const [updateBusy, setUpdateBusy] = SP_REACT.useState(false);
@@ -2880,9 +2943,17 @@ function Content(props = {}) {
         setNext(result.next || null);
         if (result.apps && result.apps.length)
             setApps(result.apps);
-        if (result.ownerAvatar || result.ownerName || result.ownerProfileUrl) {
+        if (result.ownerAvatar ||
+            result.ownerAvatarAnimated ||
+            result.ownerAvatarFrame ||
+            result.ownerAvatarFrameStatic ||
+            result.ownerName ||
+            result.ownerProfileUrl) {
             setOwner((prev) => ({
                 avatar: result.ownerAvatar || prev.avatar,
+                avatarAnimated: result.ownerAvatarAnimated || prev.avatarAnimated,
+                avatarFrame: result.ownerAvatarFrame || prev.avatarFrame,
+                avatarFrameStatic: result.ownerAvatarFrameStatic || prev.avatarFrameStatic,
                 name: result.ownerName || prev.name,
                 profileUrl: result.ownerProfileUrl || prev.profileUrl,
             }));
@@ -3402,7 +3473,7 @@ function Content(props = {}) {
                                             padding: "2px",
                                             margin: "-2px",
                                             flexShrink: 0,
-                                        }, children: SP_JSX.jsx(Avatar, { src: owner.avatar, name: owner.name || "?", size: 40 }) }), SP_JSX.jsxs("div", { className: "friend-activity-status-field", style: { flex: 1, minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-post-button", "box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important;")} button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }` }), SP_JSX.jsx(AnyTextField, { placeholder: t.postPlaceholder, value: statusText, onChange: (e) => setStatusText(e.target.value), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node) })] })] }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: {
+                                        }, children: SP_JSX.jsx(Avatar, { src: owner.avatar, animatedSrc: owner.avatarAnimated, frameSrc: owner.avatarFrame, frameStaticSrc: owner.avatarFrameStatic, name: owner.name || "?", size: 40 }) }), SP_JSX.jsxs("div", { className: "friend-activity-status-field", style: { flex: 1, minWidth: 0 }, children: [SP_JSX.jsx("style", { children: `.friend-activity-status-field input, .friend-activity-status-field input::placeholder { font-family: inherit; font-size: 13px; font-weight: 400; line-height: 1.55; } ${primaryButtonCss("friend-activity-post-button", "box-sizing: border-box !important; height: 36px !important; min-height: 36px !important; max-height: 36px !important; padding-top: 0 !important; padding-bottom: 0 !important;")} button.friend-activity-tag-logo.DialogButton.Secondary { border-radius: 50% !important; overflow: hidden !important; }` }), SP_JSX.jsx(AnyTextField, { placeholder: t.postPlaceholder, value: statusText, onChange: (e) => setStatusText(e.target.value), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node) })] })] }), SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: {
                                     display: "flex",
                                     gap: "10px",
                                     alignItems: "center",

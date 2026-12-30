@@ -26,6 +26,7 @@ Account names and avatars in the screenshot are anonymized.
 - Indonesian, English, or system language
 - Optional Quick Access Menu tab with adjustable position
 - D-pad navigation and fast analog stick scrolling
+- Steam avatar frames and animated avatars when the feed provides them, with static fallbacks and reduced motion support
 
 ## Installation
 
