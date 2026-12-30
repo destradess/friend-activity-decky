@@ -164,7 +164,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.4";
+const PLUGIN_VERSION = "1.2.5";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -4802,7 +4802,7 @@ function Content(props: { qam?: boolean } = {}) {
               style={SETTINGS_COMPACT_CARD}
             >
               <style>
-                {`.friend-activity-language-row > div::after, .friend-activity-qam-tab-card > div::after { content: none !important; display: none !important; } .friend-activity-language-row > div, .friend-activity-qam-tab-card > div { min-height: 0 !important; padding-top: 3px !important; padding-bottom: 3px !important; } .friend-activity-language-row > div > div:first-child { width: 64px !important; min-width: 64px !important; flex: 0 0 64px !important; white-space: nowrap !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 140px !important; min-width: 140px !important; height: 34px !important; min-height: 34px !important; margin-left: 4px !important; padding: 7px 10px !important; box-sizing: border-box !important; font-size: 12px !important; line-height: 18px !important; }`}
+                {`.friend-activity-language-row > div::after, .friend-activity-qam-tab-card > div::after { content: none !important; display: none !important; } .friend-activity-language-row > div, .friend-activity-qam-tab-card > div { min-height: 0 !important; padding-top: 3px !important; padding-bottom: 3px !important; } .friend-activity-language-row > div { gap: 8px !important; } .friend-activity-language-row > div > div:first-child { width: 58px !important; min-width: 58px !important; flex: 0 0 58px !important; white-space: nowrap !important; } .friend-activity-language-row > div > div:last-child { width: 146px !important; min-width: 146px !important; flex: 0 0 146px !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { flex: 1 1 auto !important; width: auto !important; min-width: 0 !important; overflow: visible !important; white-space: nowrap !important; text-overflow: clip !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { display: flex !important; align-items: center !important; gap: 6px !important; width: 146px !important; min-width: 146px !important; max-width: 146px !important; height: 34px !important; min-height: 34px !important; margin-left: 0 !important; padding: 7px 8px !important; box-sizing: border-box !important; overflow: visible !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton > :not(.DialogDropDown_CurrentDisplay) { flex: 0 0 auto !important; }`}
               </style>
                                 <AnyDropdown
                     label={
@@ -4822,6 +4822,8 @@ function Content(props: { qam?: boolean } = {}) {
                         style={{
                           display: "block",
                           minWidth: "0",
+                          overflow: "visible",
+                          whiteSpace: "nowrap",
                           textAlign: "left",
                         }}
                       >
