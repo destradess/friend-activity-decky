@@ -7,6 +7,7 @@ update dan mengonfirmasi dialog Decky.
 """
 
 import hashlib
+import html
 import json
 import os
 import re
@@ -66,6 +67,74 @@ def compare_versions(left, right):
     return (a > b) - (a < b)
 
 
+def sanitize_release_notes(body):
+    """Ubah catatan release Markdown menjadi teks biasa ringkas dan aman."""
+    if not isinstance(body, str):
+        return []
+    text = body[:20000].replace("\r\n", "\n").replace("\r", "\n")
+    text = re.sub(r"```.*?```", " ", text, flags=re.DOTALL)
+    text = re.sub(r"<!--.*?-->", " ", text, flags=re.DOTALL)
+    lines = []
+    seen = set()
+    total = 0
+    generic = {
+        "what's changed",
+        "whats changed",
+        "what’s changed",
+        "release notes",
+        "changelog",
+        "changes",
+        "isi perubahan",
+        "catatan rilis",
+    }
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        is_bullet = bool(re.match(r"^[-*+]\s+", line))
+        line = re.sub(r"^#{1,6}\s+", "", line)
+        line = re.sub(r"^[-*+]\s+", "", line)
+        line = re.sub(r"^\d+[.)]\s+", "", line)
+        line = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)
+        line = re.sub(r"<[^>]+>", " ", line)
+        line = html.unescape(line)
+        line = line.replace("`", "")
+        line = re.sub(r"(\*\*|__)(.*?)\1", r"\2", line)
+        line = re.sub(r"(\*|_)(.*?)\1", r"\2", line)
+        line = re.sub(r"https?://\S+", "", line)
+        line = re.sub(r"\s+", " ", line).strip(" -|")
+        if not line:
+            continue
+        lowered = line.lower().rstrip(":")
+        if lowered in generic or lowered.startswith("full changelog"):
+            continue
+        if len(line) > 180:
+            line = line[:177].rstrip() + "..."
+        rendered = f"• {line}" if is_bullet else line
+        key = rendered.lower()
+        if key in seen:
+            continue
+        if total + len(rendered) > 900:
+            break
+        seen.add(key)
+        lines.append(rendered)
+        total += len(rendered)
+        if len(lines) >= 6:
+            break
+    return lines
+
+
+def sanitize_release_name(name):
+    if not isinstance(name, str):
+        return ""
+    text = re.sub(r"<[^>]+>", " ", name)
+    text = html.unescape(text)
+    text = re.sub(r"https?://\S+", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:120]
+
+
 def asset_name(version):
     return f"Friend-Activity-v{version_text(version)}.zip"
 
@@ -119,6 +188,8 @@ def select_release_asset(release):
         "tag": f"v{version}",
         "releaseId": release.get("id"),
         "publishedAt": str(release.get("published_at") or ""),
+        "releaseName": sanitize_release_name(release.get("name")),
+        "releaseNotes": sanitize_release_notes(release.get("body")),
         "htmlUrl": html_url,
         "assetName": wanted,
         "assetSize": size,
@@ -336,6 +407,12 @@ class Updater:
             "releaseUrl": release.get("htmlUrl", "") if release else "",
             "assetName": release.get("assetName", "") if release else "",
             "assetSize": release.get("assetSize", 0) if release else 0,
+            "releaseName": (
+                release.get("releaseName", "") if available else ""
+            ),
+            "releaseNotes": (
+                list(release.get("releaseNotes") or []) if available else []
+            ),
         }
 
     def check(self, force=False):

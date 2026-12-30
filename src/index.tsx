@@ -144,6 +144,8 @@ type UpdateStatus = {
   releaseUrl: string;
   assetName: string;
   assetSize: number;
+  releaseName?: string;
+  releaseNotes?: string[];
 };
 type PreparedUpdate = {
   ok: boolean;
@@ -182,15 +184,19 @@ const STR = {
     tabVoiceChat: "Obrolan suara", tabFriends: "Teman",
     tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
     tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
+    updateSettings: "Pengaturan update",
+    latestUpdateVersion: "Versi update terbaru v{version}",
+    latestUpdateUnknown: "Versi update terbaru belum diketahui",
+    whatsNew: "Isi perubahan terbaru",
     updateAvailable: "Update Friend Activity v{version} tersedia",
-    updateNow: "Perbarui",
+    updateNow: "Update",
     checkUpdate: "Cek update",
     checkingUpdate: "Memeriksa update...",
     preparingUpdate: "Mengunduh dan memverifikasi update...",
     confirmUpdate: "Konfirmasi update di dialog Decky",
     installingUpdate: "Memasang update...",
     updateReloading: "Update terpasang, memuat ulang plugin...",
-    updateCurrent: "Sudah versi terbaru",
+    updateCurrent: "Plugin sudah versi paling baru.",
     updateFailed: "Update gagal",
     updateCheckFailed: "Pemeriksaan update gagal",
     updateNoRollback: "Zip rollback tidak tersedia",
@@ -235,15 +241,19 @@ const STR = {
     tabVoiceChat: "Voice Chat", tabFriends: "Friends",
     tabQuickSettings: "Quick settings", tabPerformance: "Performance",
     tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
+    updateSettings: "Update settings",
+    latestUpdateVersion: "Latest update version v{version}",
+    latestUpdateUnknown: "Latest update version is not known yet",
+    whatsNew: "What's new",
     updateAvailable: "Friend Activity v{version} update available",
     updateNow: "Update",
-    checkUpdate: "Check for updates",
-    checkingUpdate: "Checking for updates...",
+    checkUpdate: "Check for update",
+    checkingUpdate: "Checking for update...",
     preparingUpdate: "Downloading and verifying update...",
     confirmUpdate: "Confirm the update in the Decky dialog",
     installingUpdate: "Installing update...",
     updateReloading: "Update installed, reloading plugin...",
-    updateCurrent: "Already up to date",
+    updateCurrent: "The plugin is already on the latest version.",
     updateFailed: "Update failed",
     updateCheckFailed: "Update check failed",
     updateNoRollback: "Rollback ZIP unavailable",
@@ -4421,11 +4431,18 @@ function Content(props: { qam?: boolean } = {}) {
 
   const renderUpdatePanel = () => {
     const available = Boolean(updateStatus?.updateAvailable);
-    const title = available
-      ? fillTemplate(t.updateAvailable, {
-          version: updateStatus?.latestVersion || "",
-        })
-      : updateMessage || t.updateCurrent;
+    const latestVersion = updateStatus?.latestVersion || "";
+    const notes = Array.isArray(updateStatus?.releaseNotes)
+      ? updateStatus.releaseNotes.filter(Boolean).slice(0, 6)
+      : [];
+    const statusText = updateBusy
+      ? updateMessage || t.checkingUpdate
+      : updateMessage ||
+        (updateStatus?.error
+          ? t.updateCheckFailed
+          : updateStatus && !available
+            ? t.updateCurrent
+            : "");
     return (
       <Focusable
         className="friend-activity-update-panel"
@@ -4437,47 +4454,122 @@ function Content(props: { qam?: boolean } = {}) {
           gap: "8px",
           boxSizing: "border-box",
           width: "100%",
-          margin: "8px 0 2px",
-          padding: "10px",
-          borderRadius: "10px",
-          background: available
-            ? "rgba(26,159,255,0.18)"
-            : "rgba(255,255,255,0.055)",
-          boxShadow: available
-            ? "inset 0 0 0 1px rgba(26,159,255,0.65)"
-            : "inset 0 0 0 1px rgba(255,255,255,0.045)",
+          margin: "10px 0 2px",
+          padding: "2px 0 0",
         }}
       >
         <div
+          className="friend-activity-update-title"
+          style={{
+            fontSize: "15px",
+            lineHeight: "20px",
+            fontWeight: 700,
+            color: "rgba(255,255,255,0.96)",
+          }}
+        >
+          {t.updateSettings}
+        </div>
+        <div
+          className="friend-activity-update-latest"
           style={{
             fontSize: "13px",
             lineHeight: "18px",
-            fontWeight: available ? 700 : 400,
-            color: "rgba(255,255,255,0.94)",
+            color: "rgba(255,255,255,0.78)",
           }}
         >
-          {title}
+          {latestVersion
+            ? fillTemplate(t.latestUpdateVersion, { version: latestVersion })
+            : t.latestUpdateUnknown}
         </div>
-        {updateMessage && updateMessage !== title ? (
-          <div style={{ fontSize: "12px", lineHeight: "16px", opacity: 0.82 }}>
-            {updateMessage}
-          </div>
-        ) : null}
-        <Focusable
-          flow-children="row"
-          noFocusRing
-          style={{ display: "flex", gap: "8px", width: "100%" }}
+        <AnyButton
+          className="friend-activity-check-update-button"
+          disabled={updateBusy}
+          onClick={() => checkUpdate(true)}
+          style={{
+            width: "100%",
+            height: "40px",
+            minHeight: "40px",
+            padding: "10px 8px",
+            whiteSpace: "nowrap",
+            fontFamily: "inherit",
+            fontSize: "13px",
+            lineHeight: 1.55,
+          }}
         >
-          <AnyButton
+          {t.checkUpdate}
+        </AnyButton>
+        {available ? (
+          <Focusable
+            className="friend-activity-update-banner"
+            flow-children="column"
+            noFocusRing
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: "7px",
+              boxSizing: "border-box",
+              width: "100%",
+              padding: "10px",
+              borderRadius: "10px",
+              background: "rgba(26,159,255,0.18)",
+              boxShadow: "inset 0 0 0 1px rgba(26,159,255,0.65)",
+            }}
+          >
+            <div
+              style={{
+                fontSize: "13px",
+                lineHeight: "18px",
+                fontWeight: 700,
+                color: "rgba(255,255,255,0.96)",
+              }}
+            >
+              {fillTemplate(t.updateAvailable, { version: latestVersion })}
+            </div>
+            {updateStatus?.releaseName ? (
+              <div
+                style={{
+                  fontSize: "12px",
+                  lineHeight: "16px",
+                  fontWeight: 700,
+                  color: "rgba(255,255,255,0.88)",
+                }}
+              >
+                {updateStatus.releaseName}
+              </div>
+            ) : null}
+            <div
+              style={{
+                fontSize: "12px",
+                lineHeight: "16px",
+                fontWeight: 700,
+                color: "rgba(255,255,255,0.82)",
+              }}
+            >
+              {t.whatsNew}
+            </div>
+            {notes.map((note, index) => (
+              <div
+                key={`${index}-${note}`}
+                className="friend-activity-update-note"
+                style={{
+                  fontSize: "12px",
+                  lineHeight: "17px",
+                  color: "rgba(255,255,255,0.88)",
+                  overflowWrap: "anywhere",
+                }}
+              >
+                {note}
+              </div>
+            ))}
+            <AnyButton
               className="friend-activity-update-button"
-              disabled={updateBusy || !available}
+              disabled={updateBusy}
               onClick={startUpdate}
               style={{
-                flex: "1 1 0",
-                minWidth: 0,
+                width: "100%",
                 height: "40px",
                 minHeight: "40px",
-                padding: "10px 4px",
+                padding: "10px 8px",
                 whiteSpace: "nowrap",
                 background: "#1a9fff",
                 backgroundColor: "#1a9fff",
@@ -4490,29 +4582,23 @@ function Content(props: { qam?: boolean } = {}) {
             >
               {t.updateNow}
             </AnyButton>
-          <AnyButton
-              className="friend-activity-check-update-button"
-              disabled={updateBusy}
-              onClick={() => checkUpdate(true)}
-              style={{
-                flex: "1 1 0",
-                minWidth: 0,
-                height: "40px",
-                minHeight: "40px",
-                padding: "10px 4px",
-                whiteSpace: "nowrap",
-                fontFamily: "inherit",
-                fontSize: "12px",
-                lineHeight: 1.55,
-              }}
-            >
-              {t.checkUpdate}
-            </AnyButton>
-        </Focusable>
+          </Focusable>
+        ) : null}
+        {statusText ? (
+          <div
+            className="friend-activity-update-status-text"
+            style={{
+              fontSize: "12px",
+              lineHeight: "17px",
+              color: "rgba(255,255,255,0.82)",
+            }}
+          >
+            {statusText}
+          </div>
+        ) : null}
       </Focusable>
     );
   };
-
   if (showSettings) {
     return (
       <Focusable

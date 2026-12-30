@@ -45,6 +45,14 @@ def release(version, payload=None, digest=None):
         "draft": False,
         "prerelease": False,
         "published_at": "2026-12-30T00:00:00Z",
+        "name": "Friend Activity v" + version,
+        "body": (
+            "## What's changed\n"
+            "- Favorite items now render.\n"
+            "- <script>alert(1)</script> Safe **plain text** "
+            "[details](https://example.com) ![shot](https://example.com/a.png)\n"
+            "Full Changelog: https://example.com/compare"
+        ),
         "html_url": (
             "https://github.com/destradess/friend-activity-decky/"
             f"releases/tag/v{version}"
@@ -132,6 +140,14 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(updater.compare_versions("1.1.98", "1.1.99"), -1)
         selected = updater.select_release_asset(release("1.2.0"))
         self.assertEqual(selected["assetName"], "Friend-Activity-v1.2.0.zip")
+        self.assertEqual(
+            selected["releaseNotes"],
+            [
+                "• Favorite items now render.",
+                "• alert(1) Safe plain text details shot",
+            ],
+        )
+        self.assertNotIn("<script>", " ".join(selected["releaseNotes"]))
         with self.assertRaises(updater.UpdateError):
             updater.select_release_asset(release("1.2.0", digest="sha256:bad"))
 
@@ -141,6 +157,7 @@ class UpdaterTests(unittest.TestCase):
             status = instance.check()
             self.assertTrue(status["updateAvailable"])
             self.assertEqual(status["latestVersion"], "1.2.0")
+            self.assertEqual(len(status["releaseNotes"]), 2)
             instance.check()
             self.assertEqual(len(calls), 1)
             instance.check(force=True)
@@ -149,12 +166,16 @@ class UpdaterTests(unittest.TestCase):
             instance, _, _ = self.make_updater(
                 root, current="1.2.0", latest="1.2.0"
             )
-            self.assertFalse(instance.check()["updateAvailable"])
+            same = instance.check()
+            self.assertFalse(same["updateAvailable"])
+            self.assertEqual(same["releaseNotes"], [])
         with tempfile.TemporaryDirectory() as root:
             instance, _, _ = self.make_updater(
                 root, current="1.2.0", latest="1.1.99"
             )
-            self.assertFalse(instance.check()["updateAvailable"])
+            older = instance.check()
+            self.assertFalse(older["updateAvailable"])
+            self.assertEqual(older["releaseNotes"], [])
 
     def test_prepare_backup_rollback_and_restore(self):
         with tempfile.TemporaryDirectory() as root:
