@@ -4716,6 +4716,7 @@ function Content(props: { qam?: boolean } = {}) {
               </Focusable>
             </PanelSectionRow>
           ) : null}
+          <PanelSectionRow>{renderUpdatePanel()}</PanelSectionRow>
           <PanelSectionRow>
             <div
               style={{
@@ -4730,7 +4731,6 @@ function Content(props: { qam?: boolean } = {}) {
               Friend Activity v{PLUGIN_VERSION}
             </div>
           </PanelSectionRow>
-          <PanelSectionRow>{renderUpdatePanel()}</PanelSectionRow>
         </PanelSection>
       </Focusable>
     );

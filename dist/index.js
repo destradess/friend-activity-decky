@@ -3190,14 +3190,14 @@ function Content(props = {}) {
                                         gap: "8px",
                                         width: "100%",
                                         paddingTop: "4px",
-                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
+                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel() }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
                                 width: "100%",
                                 padding: "8px 0 2px",
                                 textAlign: "center",
                                 fontSize: "12px",
                                 lineHeight: "16px",
                                 color: "rgba(255,255,255,0.55)",
-                            }, children: ["Friend Activity v", PLUGIN_VERSION] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel() })] }) }));
+                            }, children: ["Friend Activity v", PLUGIN_VERSION] }) })] }) }));
     }
     return (SP_JSX.jsx("div", { ref: homeRootRef, className: props.qam
             ? "friend-activity-home friend-activity-home-qam"
