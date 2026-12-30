@@ -176,7 +176,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.7";
+const PLUGIN_VERSION = "1.2.8";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1368,22 +1368,8 @@ function fillTemplate(template: string, values: Record<string, string>) {
   );
 }
 
-function isGenericVotersText(text: string) {
-  return /^(?:[0-9][0-9.,]*\s+(?:orang\s+lainnya|orang)\s+menyukai\s+ini|[0-9][0-9.,]*\s+orang\s+memberi\s+rate\s+up|[0-9][0-9.,]*\s+(?:other\s+people|people|others)\s+(?:rated\s+this\s+up|like\s+this)|[0-9][0-9.,]*\s+(?:suka|like|likes))\.?$/i.test(
-    (text || "").trim(),
-  );
-}
-
 function initialVotersText(item: FeedItem, t: Strings) {
-  if (item.voters) {
-    // Jumlah generik sudah tampil pada tombol Rate kecil. Nama voters dan
-    // teks review tetap tampil karena membawa informasi tambahan.
-    if (item.vote?.kind !== "review" && isGenericVotersText(item.voters)) {
-      return "";
-    }
-    return item.voters;
-  }
-  return "";
+  return item.voters || "";
 }
 
 function updatedVotersText(
@@ -1400,7 +1386,6 @@ function updatedVotersText(
     return fillTemplate(t.reviewMany, { count: String(nextCount) });
   }
   if (nextCount !== null && nextCount <= 0) return "";
-  if (!currentText || isGenericVotersText(currentText)) return "";
   if (!currentText) {
     if (!desired) return "";
     if (ownerName) {
@@ -3329,9 +3314,7 @@ function Card(props: {
       setVoted(desired);
       setVoteCount(nextCount);
       setVotersText(
-        typeof result.voters === "string" &&
-          result.voters &&
-          (item.vote?.kind === "review" || !isGenericVotersText(result.voters))
+        typeof result.voters === "string" && result.voters
           ? result.voters
           : updatedVotersText(
               item,

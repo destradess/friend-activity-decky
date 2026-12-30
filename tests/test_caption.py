@@ -11,7 +11,7 @@ sys.modules.setdefault(
         DECKY_PLUGIN_DIR=str(Path(__file__).resolve().parents[1]),
         DECKY_PLUGIN_SETTINGS_DIR="/tmp",
         DECKY_PLUGIN_RUNTIME_DIR="/tmp",
-        DECKY_PLUGIN_VERSION="1.2.7",
+        DECKY_PLUGIN_VERSION="1.2.8",
     ),
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -123,6 +123,35 @@ class CaptionTests(unittest.TestCase):
             main.clean_group_announcement_body("Isi\n64 orang memberi rate up"),
             "Isi",
         )
+        self.assertEqual(
+            main.announcement_voters_text(body),
+            "64 people rated this up",
+        )
+
+    def test_announcement_keeps_small_voters_text_for_button_row(self):
+        item = self.parse_one(
+            """
+            <div class="blotter_block">
+              <div class="blotter_group_announcement_header_text">
+                GrabFreeGames
+                Announcement
+              </div>
+              <div class="blotter_group_announcement_content">
+                Epic The Survivalists<br>
+                Giveaway<br>
+                64<br>
+                Rate up<br>
+                64 people rated this up
+              </div>
+              <span id="VotesUpCount_123">64</span>
+              <a onclick="RateAnnouncement('https://steamcommunity.com/groups/example/announcements/detail/123', '123', true, 456)">Rate up</a>
+            </div>
+            """
+        )
+        self.assertEqual(item["body"], "Epic The Survivalists\n\nGiveaway")
+        self.assertEqual(item["voters"], "64 people rated this up")
+        self.assertEqual(item["voteCount"], 64)
+        self.assertEqual(item["vote"]["kind"], "announcement")
 
     def test_unsafe_emoticon_hosts_and_paths_rejected(self):
         cases = [

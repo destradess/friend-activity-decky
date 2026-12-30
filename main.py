@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import decky
 
-PLUGIN_VERSION = "1.2.7"
+PLUGIN_VERSION = "1.2.8"
 
 
 def _load_updater_module():
@@ -1188,6 +1188,21 @@ def clean_group_announcement_body(body):
     return normalize_text_lines("\n".join(lines), preserve_blank_lines=True)
 
 
+def announcement_voters_text(body):
+    """Ambil teks kecil voters dari ekor widget announcement."""
+    for line in reversed((body or "").splitlines()):
+        value = line.strip()
+        if value and is_generic_voters_text(value):
+            return value
+        if value and not re.fullmatch(
+            r"(?:[0-9][0-9.,]*|rate\s+up|suka|like|likes)\.?",
+            value,
+            re.I,
+        ):
+            break
+    return ""
+
+
 def parse_block(block, index):
     author_block = find_first(block, by_class("blotter_author_block"))
     author = ""
@@ -1345,7 +1360,9 @@ def parse_block(block, index):
                 body_parts.append(text)
                 body_nodes.append(node)
     body = "\n".join(body_parts)[:3000]
+    announcement_voters = ""
     if is_group_announcement:
+        announcement_voters = announcement_voters_text(body)
         body = clean_group_announcement_body(body)
     if workshop_item is not None or published_item:
         # Judul artwork dirender terpisah dan tebal di frontend.
@@ -1363,6 +1380,8 @@ def parse_block(block, index):
     helpful_text = node_text(helpful_node) if helpful_node else ""
     if not voters and helpful_text:
         voters = helpful_text
+    if not voters and announcement_voters:
+        voters = announcement_voters
 
     vote_action = None
     for node in find_all(block, lambda n: "onclick" in n.attrs):
@@ -1430,8 +1449,8 @@ def parse_block(block, index):
         vote_count = parse_vote_count(voters)
     if vote_count is None and vote_action:
         vote_count = 0
-    # Jumlah Rate up hanya tampil pada tombol kecil. Teks voters generik
-    # tidak dirender lagi di kartu, nama voters tetap dipertahankan frontend.
+    # Blok besar Rate up dibuang dari caption. Teks kecil voters tetap
+    # dirender frontend tepat di atas tombol Rate kecil.
     thread = None
     for node in find_all(block, lambda n: n.attrs.get("id", "").endswith("_area")):
         tid = node.attrs["id"]

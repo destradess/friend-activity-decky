@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.7";
+const PLUGIN_VERSION = "1.2.8";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1100,19 +1100,8 @@ function paragraphs(text) {
 function fillTemplate(template, values) {
     return Object.entries(values).reduce((text, [key, value]) => text.replace(`{${key}}`, value), template);
 }
-function isGenericVotersText(text) {
-    return /^(?:[0-9][0-9.,]*\s+(?:orang\s+lainnya|orang)\s+menyukai\s+ini|[0-9][0-9.,]*\s+orang\s+memberi\s+rate\s+up|[0-9][0-9.,]*\s+(?:other\s+people|people|others)\s+(?:rated\s+this\s+up|like\s+this)|[0-9][0-9.,]*\s+(?:suka|like|likes))\.?$/i.test((text || "").trim());
-}
 function initialVotersText(item, t) {
-    if (item.voters) {
-        // Jumlah generik sudah tampil pada tombol Rate kecil. Nama voters dan
-        // teks review tetap tampil karena membawa informasi tambahan.
-        if (item.vote?.kind !== "review" && isGenericVotersText(item.voters)) {
-            return "";
-        }
-        return item.voters;
-    }
-    return "";
+    return item.voters || "";
 }
 function updatedVotersText(item, currentText, desired, nextCount, ownerName, t) {
     if (item.vote?.kind === "review" && nextCount !== null) {
@@ -1123,8 +1112,6 @@ function updatedVotersText(item, currentText, desired, nextCount, ownerName, t) 
         return fillTemplate(t.reviewMany, { count: String(nextCount) });
     }
     if (nextCount !== null && nextCount <= 0)
-        return "";
-    if (!currentText || isGenericVotersText(currentText))
         return "";
     if (!currentText) {
         if (!desired)
@@ -2372,9 +2359,7 @@ function Card(props) {
                     : Math.max(0, voteCount + (desired ? 1 : -1));
             setVoted(desired);
             setVoteCount(nextCount);
-            setVotersText(typeof result.voters === "string" &&
-                result.voters &&
-                (item.vote?.kind === "review" || !isGenericVotersText(result.voters))
+            setVotersText(typeof result.voters === "string" && result.voters
                 ? result.voters
                 : updatedVotersText(item, votersText, desired, nextCount, props.ownerName, props.t));
             setVoteMessage("");
