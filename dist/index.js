@@ -2497,9 +2497,7 @@ function Content(props = {}) {
             if (force) {
                 setUpdateMessage(result.ok
                     ? result.updateAvailable
-                        ? fillTemplate(STR[langRef.current].updateAvailable, {
-                            version: result.latestVersion,
-                        })
+                        ? ""
                         : STR[langRef.current].updateCurrent
                     : STR[langRef.current].updateCheckFailed);
             }
