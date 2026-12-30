@@ -1287,6 +1287,7 @@ function BodyParagraphs(props) {
 function HeaderTitle(props) {
     const [settingsOpen, setSettingsOpen] = SP_REACT.useState(false);
     const [language, setLanguage] = SP_REACT.useState(resolvedLanguage(currentSettings));
+    const [headerUpdateStatus, setHeaderUpdateStatus] = SP_REACT.useState(currentUpdateStatus);
     SP_REACT.useEffect(() => {
         const onOpen = (event) => {
             const detail = event.detail || {};
@@ -1300,11 +1301,16 @@ function HeaderTitle(props) {
             if (saved)
                 setLanguage(resolvedLanguage(normalizeSettings(saved)));
         };
+        const onUpdateStatus = (event) => {
+            setHeaderUpdateStatus(event.detail || null);
+        };
         window.addEventListener("friend-activity-settings-open", onOpen);
         window.addEventListener("friend-activity-settings", onSettings);
+        window.addEventListener("friend-activity-update-status", onUpdateStatus);
         return () => {
             window.removeEventListener("friend-activity-settings-open", onOpen);
             window.removeEventListener("friend-activity-settings", onSettings);
+            window.removeEventListener("friend-activity-update-status", onUpdateStatus);
         };
     }, [props.variant]);
     SP_REACT.useEffect(() => {
@@ -1366,7 +1372,7 @@ function HeaderTitle(props) {
     const strings = STR[language];
     const isQam = props.variant === "qam";
     const compactDeckyBack = settingsOpen && !isQam;
-    const headerButton = (SP_JSX.jsx(AnyButton, { className: "friend-activity-settings-gear", fnCanTakeFocus: canTakeFocusWhenVisible, ...(!isQam
+    const headerButton = (SP_JSX.jsxs(AnyButton, { className: "friend-activity-settings-gear", fnCanTakeFocus: canTakeFocusWhenVisible, ...(!isQam
             ? {
                 onMoveUp: (_event, node) => focusDeckyBackButton(node),
             }
@@ -1374,7 +1380,19 @@ function HeaderTitle(props) {
             return focusFriendElement(settingsOpen
                 ? ".friend-activity-language-row button.DialogButton"
                 : ".friend-activity-status-field input", 10, node);
-        }, "aria-label": settingsOpen ? strings.back : strings.settings, title: settingsOpen ? strings.back : strings.settings, "aria-pressed": settingsOpen, onClick: () => window.dispatchEvent(new CustomEvent("friend-activity-toggle-settings")), style: {
+        }, "aria-label": settingsOpen
+            ? strings.back
+            : headerUpdateStatus?.updateAvailable
+                ? `${strings.settings}. ${fillTemplate(strings.updateAvailable, {
+                    version: headerUpdateStatus.latestVersion,
+                })}`
+                : strings.settings, title: settingsOpen
+            ? strings.back
+            : headerUpdateStatus?.updateAvailable
+                ? `${strings.settings}. ${fillTemplate(strings.updateAvailable, {
+                    version: headerUpdateStatus.latestVersion,
+                })}`
+                : strings.settings, "aria-pressed": settingsOpen, onClick: () => window.dispatchEvent(new CustomEvent("friend-activity-toggle-settings")), style: {
             width: compactDeckyBack ? "32px" : "40px",
             minWidth: compactDeckyBack ? "32px" : "40px",
             height: compactDeckyBack ? "24px" : "28px",
@@ -1382,10 +1400,32 @@ function HeaderTitle(props) {
             padding: compactDeckyBack ? "7px 9px" : "10px 12px",
             margin: "0",
             flexShrink: 0,
-        }, children: settingsOpen ? (SP_JSX.jsx(FaArrowLeft, { size: compactDeckyBack ? 13 : 16, style: {
-                marginTop: compactDeckyBack ? "-3px" : "-4px",
-                display: "block",
-            } })) : (SP_JSX.jsx(BsGearFill, { size: 16, style: { marginTop: "-4px", display: "block" } })) }));
+            position: "relative",
+            overflow: "visible",
+        }, children: [!settingsOpen && headerUpdateStatus?.updateAvailable ? (SP_JSX.jsx("span", { className: "friend-activity-update-badge", "aria-hidden": "true", style: {
+                    position: "absolute",
+                    top: "-6px",
+                    right: "-6px",
+                    zIndex: 2,
+                    boxSizing: "border-box",
+                    width: "17px",
+                    height: "17px",
+                    borderRadius: "50%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    background: "#e5484d",
+                    color: "#ffffff",
+                    border: "2px solid rgba(20,24,32,0.92)",
+                    boxShadow: "0 1px 5px rgba(0,0,0,0.45)",
+                    fontSize: "11px",
+                    fontWeight: 900,
+                    lineHeight: "13px",
+                    pointerEvents: "none",
+                }, children: "!" })) : null, settingsOpen ? (SP_JSX.jsx(FaArrowLeft, { size: compactDeckyBack ? 13 : 16, style: {
+                    marginTop: compactDeckyBack ? "-3px" : "-4px",
+                    display: "block",
+                } })) : (SP_JSX.jsx(BsGearFill, { size: 16, style: { marginTop: "-4px", display: "block" } }))] }));
     const subheaderTextStyle = isQam
         ? {
             fontSize: "13px",
@@ -3047,10 +3087,8 @@ function Content(props = {}) {
                     color: "rgba(255,255,255,0.48)",
                     fontSize: "12px",
                 }, children: number }), SP_JSX.jsx("span", { style: { flex: 1, ...ELLIPSIS }, children: qamTabName(tab) })] }, tab.key));
-    const renderUpdatePanel = (compact) => {
+    const renderUpdatePanel = () => {
         const available = Boolean(updateStatus?.updateAvailable);
-        if (compact && !available && !updateMessage)
-            return null;
         const title = available
             ? fillTemplate(t.updateAvailable, {
                 version: updateStatus?.latestVersion || "",
@@ -3062,7 +3100,7 @@ function Content(props = {}) {
                 gap: "8px",
                 boxSizing: "border-box",
                 width: "100%",
-                margin: compact ? "11px 0 0" : "8px 0 2px",
+                margin: "8px 0 2px",
                 padding: "10px",
                 borderRadius: "10px",
                 background: available
@@ -3076,12 +3114,13 @@ function Content(props = {}) {
                         lineHeight: "18px",
                         fontWeight: available ? 700 : 400,
                         color: "rgba(255,255,255,0.94)",
-                    }, children: title }), updateMessage && updateMessage !== title ? (SP_JSX.jsx("div", { style: { fontSize: "12px", lineHeight: "16px", opacity: 0.82 }, children: updateMessage })) : null, SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: { display: "flex", gap: "8px", width: "100%" }, children: [available ? (SP_JSX.jsx(AnyButton, { className: "friend-activity-update-button", disabled: updateBusy, onClick: startUpdate, style: {
+                    }, children: title }), updateMessage && updateMessage !== title ? (SP_JSX.jsx("div", { style: { fontSize: "12px", lineHeight: "16px", opacity: 0.82 }, children: updateMessage })) : null, SP_JSX.jsxs(DFL.Focusable, { "flow-children": "row", noFocusRing: true, style: { display: "flex", gap: "8px", width: "100%" }, children: [SP_JSX.jsx(AnyButton, { className: "friend-activity-update-button", disabled: updateBusy || !available, onClick: startUpdate, style: {
                                 flex: "1 1 0",
                                 minWidth: 0,
                                 height: "40px",
                                 minHeight: "40px",
-                                padding: "10px 8px",
+                                padding: "10px 4px",
+                                whiteSpace: "nowrap",
                                 background: "#1a9fff",
                                 backgroundColor: "#1a9fff",
                                 color: "#ffffff",
@@ -3089,16 +3128,17 @@ function Content(props = {}) {
                                 fontSize: "13px",
                                 fontWeight: 700,
                                 lineHeight: 1.55,
-                            }, children: t.updateNow })) : null, !compact ? (SP_JSX.jsx(AnyButton, { className: "friend-activity-check-update-button", disabled: updateBusy, onClick: () => checkUpdate(true), style: {
+                            }, children: t.updateNow }), SP_JSX.jsx(AnyButton, { className: "friend-activity-check-update-button", disabled: updateBusy, onClick: () => checkUpdate(true), style: {
                                 flex: "1 1 0",
                                 minWidth: 0,
                                 height: "40px",
                                 minHeight: "40px",
-                                padding: "10px 8px",
+                                padding: "10px 4px",
+                                whiteSpace: "nowrap",
                                 fontFamily: "inherit",
-                                fontSize: "13px",
+                                fontSize: "12px",
                                 lineHeight: 1.55,
-                            }, children: t.checkUpdate })) : null] })] }));
+                            }, children: t.checkUpdate })] })] }));
     };
     if (showSettings) {
         return (SP_JSX.jsx(DFL.Focusable, { className: props.qam
@@ -3150,18 +3190,18 @@ function Content(props = {}) {
                                         gap: "8px",
                                         width: "100%",
                                         paddingTop: "4px",
-                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel(false) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
+                                    }, children: SP_JSX.jsxs(SP_JSX.Fragment, { children: [SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === 0, onClick: () => moveQamTab(0), style: edgeButtonStyle, children: t.toTop }), SP_JSX.jsx(AnyButton, { disabled: qamOwnIndex === qamTabs.length, onClick: () => moveQamTab(qamTabs.length), style: edgeButtonStyle, children: t.toBottom })] }) })] }) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs("div", { style: {
                                 width: "100%",
                                 padding: "8px 0 2px",
                                 textAlign: "center",
                                 fontSize: "12px",
                                 lineHeight: "16px",
                                 color: "rgba(255,255,255,0.55)",
-                            }, children: ["Friend Activity v", PLUGIN_VERSION] }) })] }) }));
+                            }, children: ["Friend Activity v", PLUGIN_VERSION] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel() })] }) }));
     }
     return (SP_JSX.jsx("div", { ref: homeRootRef, className: props.qam
             ? "friend-activity-home friend-activity-home-qam"
-            : "friend-activity-home friend-activity-home-decky", style: { width: "100%" }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [updateStatus?.updateAvailable || updateMessage ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: renderUpdatePanel(true) })) : null, SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
+            : "friend-activity-home friend-activity-home-decky", style: { width: "100%" }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
                             display: "flex",
                             flexDirection: "column",
                             gap: "8px",

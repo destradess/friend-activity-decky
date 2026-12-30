@@ -1649,6 +1649,8 @@ function BodyParagraphs(props: {
 function HeaderTitle(props: { variant?: "decky" | "qam" }) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [language, setLanguage] = useState<Lang>(resolvedLanguage(currentSettings));
+  const [headerUpdateStatus, setHeaderUpdateStatus] =
+    useState<UpdateStatus | null>(currentUpdateStatus);
   useEffect(() => {
     const onOpen = (event: any) => {
       const detail = event.detail || {};
@@ -1660,11 +1662,19 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
       const saved = event.detail as Settings;
       if (saved) setLanguage(resolvedLanguage(normalizeSettings(saved)));
     };
+    const onUpdateStatus = (event: any) => {
+      setHeaderUpdateStatus(event.detail || null);
+    };
     window.addEventListener("friend-activity-settings-open", onOpen);
     window.addEventListener("friend-activity-settings", onSettings);
+    window.addEventListener("friend-activity-update-status", onUpdateStatus);
     return () => {
       window.removeEventListener("friend-activity-settings-open", onOpen);
       window.removeEventListener("friend-activity-settings", onSettings);
+      window.removeEventListener(
+        "friend-activity-update-status",
+        onUpdateStatus,
+      );
     };
   }, [props.variant]);
   useEffect(() => {
@@ -1755,8 +1765,24 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
           node,
         );
       }}
-      aria-label={settingsOpen ? strings.back : strings.settings}
-      title={settingsOpen ? strings.back : strings.settings}
+      aria-label={
+        settingsOpen
+          ? strings.back
+          : headerUpdateStatus?.updateAvailable
+            ? `${strings.settings}. ${fillTemplate(strings.updateAvailable, {
+                version: headerUpdateStatus.latestVersion,
+              })}`
+            : strings.settings
+      }
+      title={
+        settingsOpen
+          ? strings.back
+          : headerUpdateStatus?.updateAvailable
+            ? `${strings.settings}. ${fillTemplate(strings.updateAvailable, {
+                version: headerUpdateStatus.latestVersion,
+              })}`
+            : strings.settings
+      }
       aria-pressed={settingsOpen}
       onClick={() =>
         window.dispatchEvent(
@@ -1771,8 +1797,39 @@ function HeaderTitle(props: { variant?: "decky" | "qam" }) {
         padding: compactDeckyBack ? "7px 9px" : "10px 12px",
         margin: "0",
         flexShrink: 0,
+        position: "relative",
+        overflow: "visible",
       }}
     >
+      {!settingsOpen && headerUpdateStatus?.updateAvailable ? (
+        <span
+          className="friend-activity-update-badge"
+          aria-hidden="true"
+          style={{
+            position: "absolute",
+            top: "-6px",
+            right: "-6px",
+            zIndex: 2,
+            boxSizing: "border-box",
+            width: "17px",
+            height: "17px",
+            borderRadius: "50%",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "#e5484d",
+            color: "#ffffff",
+            border: "2px solid rgba(20,24,32,0.92)",
+            boxShadow: "0 1px 5px rgba(0,0,0,0.45)",
+            fontSize: "11px",
+            fontWeight: 900,
+            lineHeight: "13px",
+            pointerEvents: "none",
+          }}
+        >
+          !
+        </span>
+      ) : null}
       {settingsOpen ? (
         <FaArrowLeft
           size={compactDeckyBack ? 13 : 16}
@@ -4362,9 +4419,8 @@ function Content(props: { qam?: boolean } = {}) {
     </div>
   );
 
-  const renderUpdatePanel = (compact: boolean) => {
+  const renderUpdatePanel = () => {
     const available = Boolean(updateStatus?.updateAvailable);
-    if (compact && !available && !updateMessage) return null;
     const title = available
       ? fillTemplate(t.updateAvailable, {
           version: updateStatus?.latestVersion || "",
@@ -4381,7 +4437,7 @@ function Content(props: { qam?: boolean } = {}) {
           gap: "8px",
           boxSizing: "border-box",
           width: "100%",
-          margin: compact ? "11px 0 0" : "8px 0 2px",
+          margin: "8px 0 2px",
           padding: "10px",
           borderRadius: "10px",
           background: available
@@ -4412,17 +4468,17 @@ function Content(props: { qam?: boolean } = {}) {
           noFocusRing
           style={{ display: "flex", gap: "8px", width: "100%" }}
         >
-          {available ? (
-            <AnyButton
+          <AnyButton
               className="friend-activity-update-button"
-              disabled={updateBusy}
+              disabled={updateBusy || !available}
               onClick={startUpdate}
               style={{
                 flex: "1 1 0",
                 minWidth: 0,
                 height: "40px",
                 minHeight: "40px",
-                padding: "10px 8px",
+                padding: "10px 4px",
+                whiteSpace: "nowrap",
                 background: "#1a9fff",
                 backgroundColor: "#1a9fff",
                 color: "#ffffff",
@@ -4434,9 +4490,7 @@ function Content(props: { qam?: boolean } = {}) {
             >
               {t.updateNow}
             </AnyButton>
-          ) : null}
-          {!compact ? (
-            <AnyButton
+          <AnyButton
               className="friend-activity-check-update-button"
               disabled={updateBusy}
               onClick={() => checkUpdate(true)}
@@ -4445,15 +4499,15 @@ function Content(props: { qam?: boolean } = {}) {
                 minWidth: 0,
                 height: "40px",
                 minHeight: "40px",
-                padding: "10px 8px",
+                padding: "10px 4px",
+                whiteSpace: "nowrap",
                 fontFamily: "inherit",
-                fontSize: "13px",
+                fontSize: "12px",
                 lineHeight: 1.55,
               }}
             >
               {t.checkUpdate}
             </AnyButton>
-          ) : null}
         </Focusable>
       </Focusable>
     );
@@ -4662,7 +4716,6 @@ function Content(props: { qam?: boolean } = {}) {
               </Focusable>
             </PanelSectionRow>
           ) : null}
-          <PanelSectionRow>{renderUpdatePanel(false)}</PanelSectionRow>
           <PanelSectionRow>
             <div
               style={{
@@ -4677,6 +4730,7 @@ function Content(props: { qam?: boolean } = {}) {
               Friend Activity v{PLUGIN_VERSION}
             </div>
           </PanelSectionRow>
+          <PanelSectionRow>{renderUpdatePanel()}</PanelSectionRow>
         </PanelSection>
       </Focusable>
     );
@@ -4693,9 +4747,6 @@ function Content(props: { qam?: boolean } = {}) {
       style={{ width: "100%" }}
     >
     <PanelSection>
-      {updateStatus?.updateAvailable || updateMessage ? (
-        <PanelSectionRow>{renderUpdatePanel(true)}</PanelSectionRow>
-      ) : null}
       <PanelSectionRow>
         <Focusable
           flow-children="column"
