@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.0";
+const PLUGIN_VERSION = "1.2.1";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -139,8 +139,9 @@ const STR = {
         tabQuickSettings: "Pengaturan cepat", tabPerformance: "Performa",
         tabHelp: "Bantuan", tabSoundtracks: "Soundtrack", tabPlugin: "Plugin",
         updateSettings: "Pengaturan update",
-        latestUpdateVersion: "Versi update terbaru v{version}",
-        latestUpdateUnknown: "Versi update terbaru belum diketahui",
+        latestUnknownShort: "Belum dicek",
+        updateReady: "Siap diperbarui",
+        updateUnchecked: "Periksa versi terbaru dari GitHub.",
         whatsNew: "Isi perubahan terbaru",
         updateAvailable: "Update Friend Activity v{version} tersedia",
         updateNow: "Update",
@@ -196,8 +197,9 @@ const STR = {
         tabQuickSettings: "Quick settings", tabPerformance: "Performance",
         tabHelp: "Help", tabSoundtracks: "Soundtracks", tabPlugin: "Plugin",
         updateSettings: "Update settings",
-        latestUpdateVersion: "Latest update version v{version}",
-        latestUpdateUnknown: "Latest update version is not known yet",
+        latestUnknownShort: "Not checked",
+        updateReady: "Ready to update",
+        updateUnchecked: "Check GitHub for the latest version.",
         whatsNew: "What's new",
         updateAvailable: "Friend Activity v{version} update available",
         updateNow: "Update",
@@ -207,7 +209,7 @@ const STR = {
         confirmUpdate: "Confirm the update in the Decky dialog",
         installingUpdate: "Installing update...",
         updateReloading: "Update installed, reloading plugin...",
-        updateCurrent: "The plugin is already on the latest version.",
+        updateCurrent: "Plugin is up to date.",
         updateFailed: "Update failed",
         updateCheckFailed: "Update check failed",
         updateNoRollback: "Rollback ZIP unavailable",
@@ -3106,72 +3108,112 @@ function Content(props = {}) {
             : updateMessage ||
                 (updateStatus?.error
                     ? t.updateCheckFailed
-                    : updateStatus && !available
-                        ? t.updateCurrent
-                        : "");
+                    : available
+                        ? t.updateReady
+                        : updateStatus
+                            ? t.updateCurrent
+                            : t.updateUnchecked);
         return (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-panel", "flow-children": "column", noFocusRing: true, style: {
                 display: "flex",
                 flexDirection: "column",
                 gap: "8px",
                 boxSizing: "border-box",
                 width: "100%",
-                margin: "10px 0 2px",
-                padding: "2px 0 0",
-            }, children: [SP_JSX.jsx("div", { className: "friend-activity-update-title", style: {
-                        fontSize: "15px",
-                        lineHeight: "20px",
-                        fontWeight: 700,
-                        color: "rgba(255,255,255,0.96)",
-                    }, children: t.updateSettings }), SP_JSX.jsx("div", { className: "friend-activity-update-latest", style: {
-                        fontSize: "13px",
-                        lineHeight: "18px",
-                        color: "rgba(255,255,255,0.78)",
-                    }, children: latestVersion
-                        ? fillTemplate(t.latestUpdateVersion, { version: latestVersion })
-                        : t.latestUpdateUnknown }), SP_JSX.jsx(AnyButton, { className: "friend-activity-check-update-button", disabled: updateBusy, onClick: () => checkUpdate(true), style: {
-                        width: "100%",
-                        height: "40px",
-                        minHeight: "40px",
-                        padding: "10px 8px",
-                        whiteSpace: "nowrap",
-                        fontFamily: "inherit",
-                        fontSize: "13px",
-                        lineHeight: 1.55,
-                    }, children: t.checkUpdate }), available ? (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-banner", "flow-children": "column", noFocusRing: true, style: {
+                margin: "8px 0 2px",
+                padding: "10px",
+                borderRadius: "12px",
+                background: "rgba(255,255,255,0.055)",
+                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+            }, children: [SP_JSX.jsxs("div", { className: "friend-activity-update-header", style: {
                         display: "flex",
-                        flexDirection: "column",
-                        gap: "7px",
+                        alignItems: "center",
+                        gap: "8px",
                         boxSizing: "border-box",
                         width: "100%",
-                        padding: "10px",
-                        borderRadius: "10px",
-                        background: "rgba(26,159,255,0.18)",
-                        boxShadow: "inset 0 0 0 1px rgba(26,159,255,0.65)",
-                    }, children: [SP_JSX.jsx("div", { style: {
+                        minHeight: "20px",
+                    }, children: [SP_JSX.jsx("div", { className: "friend-activity-update-title", style: {
+                                flex: "1 1 auto",
+                                minWidth: 0,
                                 fontSize: "13px",
                                 lineHeight: "18px",
                                 fontWeight: 700,
                                 color: "rgba(255,255,255,0.96)",
-                            }, children: fillTemplate(t.updateAvailable, { version: latestVersion }) }), updateStatus?.releaseName ? (SP_JSX.jsx("div", { style: {
-                                fontSize: "12px",
-                                lineHeight: "16px",
+                            }, children: t.updateSettings }), SP_JSX.jsx("div", { className: "friend-activity-update-version-chip", "aria-label": latestVersion
+                                ? `${t.updateSettings} v${latestVersion}`
+                                : t.latestUnknownShort, style: {
+                                flexShrink: 0,
+                                padding: "2px 7px",
+                                borderRadius: "999px",
+                                background: available
+                                    ? "rgba(26,159,255,0.22)"
+                                    : "rgba(255,255,255,0.08)",
+                                boxShadow: available
+                                    ? "inset 0 0 0 1px rgba(26,159,255,0.55)"
+                                    : "inset 0 0 0 1px rgba(255,255,255,0.10)",
+                                color: available ? "#b9ddff" : "rgba(255,255,255,0.72)",
+                                fontSize: "11px",
+                                lineHeight: "15px",
                                 fontWeight: 700,
-                                color: "rgba(255,255,255,0.88)",
-                            }, children: updateStatus.releaseName })) : null, SP_JSX.jsx("div", { style: {
-                                fontSize: "12px",
-                                lineHeight: "16px",
+                                whiteSpace: "nowrap",
+                            }, children: latestVersion ? `v${latestVersion}` : t.latestUnknownShort })] }), SP_JSX.jsxs("div", { className: "friend-activity-update-status-text", style: {
+                        display: "flex",
+                        alignItems: "flex-start",
+                        gap: "7px",
+                        boxSizing: "border-box",
+                        width: "100%",
+                        fontSize: "12px",
+                        lineHeight: "17px",
+                        color: "rgba(255,255,255,0.82)",
+                    }, children: [SP_JSX.jsx("span", { "aria-hidden": "true", style: {
+                                flexShrink: 0,
+                                width: "7px",
+                                height: "7px",
+                                marginTop: "5px",
+                                borderRadius: "999px",
+                                background: updateStatus?.error
+                                    ? "#ff8a80"
+                                    : available
+                                        ? "#1a9fff"
+                                        : updateStatus
+                                            ? "#7ee787"
+                                            : "rgba(255,255,255,0.45)",
+                            } }), SP_JSX.jsx("span", { style: { flex: "1 1 auto", minWidth: 0 }, children: statusText })] }), SP_JSX.jsx(AnyButton, { className: "friend-activity-check-update-button", disabled: updateBusy, onClick: () => checkUpdate(true), style: {
+                        alignSelf: "flex-start",
+                        width: "auto",
+                        minWidth: "112px",
+                        height: "34px",
+                        minHeight: "34px",
+                        padding: "7px 12px",
+                        whiteSpace: "nowrap",
+                        fontFamily: "inherit",
+                        fontSize: "13px",
+                        lineHeight: "18px",
+                    }, children: t.checkUpdate }), available ? (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-banner", "flow-children": "column", noFocusRing: true, style: {
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                        boxSizing: "border-box",
+                        width: "100%",
+                        padding: "9px",
+                        borderRadius: "9px",
+                        background: "rgba(26,159,255,0.14)",
+                        boxShadow: "inset 0 0 0 1px rgba(26,159,255,0.50)",
+                    }, children: [SP_JSX.jsx("div", { className: "friend-activity-update-banner-title", style: {
+                                fontSize: "13px",
+                                lineHeight: "18px",
                                 fontWeight: 700,
-                                color: "rgba(255,255,255,0.82)",
+                                color: "rgba(255,255,255,0.96)",
                             }, children: t.whatsNew }), notes.map((note, index) => (SP_JSX.jsx("div", { className: "friend-activity-update-note", style: {
                                 fontSize: "12px",
                                 lineHeight: "17px",
                                 color: "rgba(255,255,255,0.88)",
                                 overflowWrap: "anywhere",
-                            }, children: note }, `${index}-${note}`))), SP_JSX.jsx(AnyButton, { className: "friend-activity-update-button", disabled: updateBusy, onClick: startUpdate, style: {
+                            }, children: note.startsWith("•") ? note : `• ${note}` }, `${index}-${note}`))), SP_JSX.jsx(AnyButton, { className: "friend-activity-update-button", disabled: updateBusy, onClick: startUpdate, style: {
                                 width: "100%",
-                                height: "40px",
-                                minHeight: "40px",
-                                padding: "10px 8px",
+                                height: "36px",
+                                minHeight: "36px",
+                                marginTop: "2px",
+                                padding: "8px 12px",
                                 whiteSpace: "nowrap",
                                 background: "#1a9fff",
                                 backgroundColor: "#1a9fff",
@@ -3179,12 +3221,8 @@ function Content(props = {}) {
                                 fontFamily: "inherit",
                                 fontSize: "13px",
                                 fontWeight: 700,
-                                lineHeight: 1.55,
-                            }, children: t.updateNow })] })) : null, statusText ? (SP_JSX.jsx("div", { className: "friend-activity-update-status-text", style: {
-                        fontSize: "12px",
-                        lineHeight: "17px",
-                        color: "rgba(255,255,255,0.82)",
-                    }, children: statusText })) : null] }));
+                                lineHeight: "18px",
+                            }, children: t.updateNow })] })) : null] }));
     };
     if (showSettings) {
         return (SP_JSX.jsx(DFL.Focusable, { className: props.qam

@@ -11,7 +11,9 @@ import html
 import json
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import stat
 import time
 import urllib.error
@@ -625,6 +627,28 @@ class Updater:
             "settings": raw,
         }
 
+    def _installer_artifact(self, update_zip, release):
+        """Salin zip terverifikasi ke path tanpa spasi untuk installer Decky.
+
+        Decky Loader v4.0.0 tersangkut pada status Opening zip file bila URI
+        file berasal dari runtime Friend Activity yang namanya mengandung
+        spasi. Folder sementara privat ini menghindari path tersebut tanpa
+        mengubah zip, SHA, journal, backup, atau rollback.
+        """
+        folder = Path(tempfile.mkdtemp(prefix="friend-activity-update-"))
+        artifact = folder / release["assetName"]
+        try:
+            shutil.copyfile(update_zip, artifact)
+            os.chmod(folder, 0o700)
+            os.chmod(artifact, 0o600)
+            if self._file_sha256(artifact) != release["sha256"]:
+                raise UpdateError("SHA-256 artifact installer tidak cocok")
+            inspect_plugin_zip(artifact, release["version"])
+        except Exception:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+        return artifact
+
     def prepare(self, expected_version):
         expected = version_text(expected_version)
         release = self._fresh_latest()
@@ -648,6 +672,7 @@ class Updater:
         except Exception as exc:
             rollback_error = str(exc)[:300]
         backup = self._backup_settings(expected)
+        installer_artifact = self._installer_artifact(update_zip, release)
         journal = {
             "state": "prepared",
             "fromVersion": self.current_version,
@@ -655,6 +680,7 @@ class Updater:
             "preparedAt": int(self.now()),
             "updateZip": str(update_zip),
             "updateSha256": release["sha256"],
+            "installerArtifact": str(installer_artifact),
             "rollbackZip": rollback_zip,
             "rollbackSha256": (
                 rollback_release["sha256"] if rollback_release else ""
@@ -672,7 +698,7 @@ class Updater:
         return {
             "ok": True,
             "version": expected,
-            "artifact": Path(update_zip).as_uri(),
+            "artifact": installer_artifact.as_uri(),
             "sha256": release["sha256"],
             "rollbackAvailable": bool(rollback_zip),
             "rollbackError": rollback_error,
@@ -680,13 +706,19 @@ class Updater:
 
     def discard(self):
         journal = read_json(self.journal_path) or {}
-        for key in ("updateZip",):
+        for key in ("updateZip", "installerArtifact"):
             value = journal.get(key)
             if value:
+                path = Path(value)
                 try:
-                    Path(value).unlink()
+                    path.unlink()
                 except OSError:
                     pass
+                if key == "installerArtifact":
+                    try:
+                        path.parent.rmdir()
+                    except OSError:
+                        pass
         if journal:
             journal["state"] = "discarded"
             journal["discardedAt"] = int(self.now())
