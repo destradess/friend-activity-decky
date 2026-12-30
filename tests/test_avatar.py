@@ -11,7 +11,7 @@ sys.modules.setdefault(
         DECKY_PLUGIN_DIR=str(Path(__file__).resolve().parents[1]),
         DECKY_PLUGIN_SETTINGS_DIR="/tmp",
         DECKY_PLUGIN_RUNTIME_DIR="/tmp",
-        DECKY_PLUGIN_VERSION="1.2.6",
+        DECKY_PLUGIN_VERSION="1.2.7",
     ),
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))

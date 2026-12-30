@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.6";
+const PLUGIN_VERSION = "1.2.7";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1104,16 +1104,13 @@ function isGenericVotersText(text) {
     return /^(?:[0-9][0-9.,]*\s+(?:orang\s+lainnya|orang)\s+menyukai\s+ini|[0-9][0-9.,]*\s+orang\s+memberi\s+rate\s+up|[0-9][0-9.,]*\s+(?:other\s+people|people|others)\s+(?:rated\s+this\s+up|like\s+this)|[0-9][0-9.,]*\s+(?:suka|like|likes))\.?$/i.test((text || "").trim());
 }
 function initialVotersText(item, t) {
-    if (item.voters)
+    if (item.voters) {
+        // Jumlah generik sudah tampil pada tombol Rate kecil. Nama voters dan
+        // teks review tetap tampil karena membawa informasi tambahan.
+        if (item.vote?.kind !== "review" && isGenericVotersText(item.voters)) {
+            return "";
+        }
         return item.voters;
-    if (item.vote?.kind === "announcement" &&
-        item.voteCount !== null &&
-        item.voteCount > 0) {
-        // Teks ini berada di bawah tombol Tutup dan memang harus tampil.
-        // Ekor angka Suka di caption sudah dibersihkan parser backend.
-        return item.voteCount === 1
-            ? t.voterOne
-            : fillTemplate(t.voterMany, { count: String(item.voteCount) });
     }
     return "";
 }
@@ -1127,14 +1124,8 @@ function updatedVotersText(item, currentText, desired, nextCount, ownerName, t) 
     }
     if (nextCount !== null && nextCount <= 0)
         return "";
-    if (item.vote?.kind === "announcement" &&
-        (!currentText || isGenericVotersText(currentText)) &&
-        nextCount !== null &&
-        nextCount > 0) {
-        return nextCount === 1
-            ? t.voterOne
-            : fillTemplate(t.voterMany, { count: String(nextCount) });
-    }
+    if (!currentText || isGenericVotersText(currentText))
+        return "";
     if (!currentText) {
         if (!desired)
             return "";
@@ -1147,12 +1138,6 @@ function updatedVotersText(item, currentText, desired, nextCount, ownerName, t) 
     if (nextCount !== null) {
         if (/^\s*[0-9][0-9.,]*/.test(text)) {
             text = text.replace(/^\s*[0-9][0-9.,]*/, String(nextCount));
-        }
-        else if (item.vote?.kind === "announcement") {
-            text =
-                nextCount === 1
-                    ? t.voterOne
-                    : fillTemplate(t.voterMany, { count: String(nextCount) });
         }
     }
     const owner = ownerName.trim();
@@ -2307,7 +2292,7 @@ function Card(props) {
     const [deletingCommentId, setDeletingCommentId] = SP_REACT.useState("");
     const [voted, setVoted] = SP_REACT.useState(Boolean(item.vote?.voted));
     const [voteCount, setVoteCount] = SP_REACT.useState(item.voteCount);
-    const [votersText, setVotersText] = SP_REACT.useState(() => initialVotersText(item, props.t));
+    const [votersText, setVotersText] = SP_REACT.useState(() => initialVotersText(item));
     const [voteBusy, setVoteBusy] = SP_REACT.useState(false);
     const [voteMessage, setVoteMessage] = SP_REACT.useState("");
     const [deleteBusy, setDeleteBusy] = SP_REACT.useState(false);
@@ -2325,7 +2310,7 @@ function Card(props) {
     SP_REACT.useEffect(() => {
         setVoted(Boolean(item.vote?.voted));
         setVoteCount(item.voteCount);
-        setVotersText(initialVotersText(item, props.t));
+        setVotersText(initialVotersText(item));
     }, [item.vote?.voted, item.voteCount, item.voters, item.vote?.kind, props.t]);
     SP_REACT.useEffect(() => {
         setComments(item.comments || []);
@@ -2387,7 +2372,9 @@ function Card(props) {
                     : Math.max(0, voteCount + (desired ? 1 : -1));
             setVoted(desired);
             setVoteCount(nextCount);
-            setVotersText(typeof result.voters === "string" && result.voters
+            setVotersText(typeof result.voters === "string" &&
+                result.voters &&
+                (item.vote?.kind === "review" || !isGenericVotersText(result.voters))
                 ? result.voters
                 : updatedVotersText(item, votersText, desired, nextCount, props.ownerName, props.t));
             setVoteMessage("");

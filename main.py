@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import decky
 
-PLUGIN_VERSION = "1.2.6"
+PLUGIN_VERSION = "1.2.7"
 
 
 def _load_updater_module():
@@ -1158,29 +1158,32 @@ def is_generic_voters_text(text):
 
 
 def clean_group_announcement_body(body):
-    """Buang ekor jumlah suka Steam tanpa meratakan paragraf caption."""
+    """Buang ekor widget Rate up Steam tanpa meratakan paragraf caption."""
     lines = [line.strip() for line in (body or "").splitlines()]
-    while lines and not lines[-1]:
-        lines.pop()
+
+    def trim_blank_tail():
+        while lines and not lines[-1]:
+            lines.pop()
+
+    def previous_nonblank(index):
+        index -= 1
+        while index >= 0 and not lines[index]:
+            index -= 1
+        return index
+
+    trim_blank_tail()
     while lines:
         last = lines[-1]
         if is_generic_voters_text(last):
             lines.pop()
-            while lines and not lines[-1]:
-                lines.pop()
+            trim_blank_tail()
             continue
-        previous = len(lines) - 2
-        while previous >= 0 and not lines[previous]:
-            previous -= 1
-        if (
-            previous >= 0
-            and re.fullmatch(r"[0-9][0-9.,]*", lines[previous])
-            and re.fullmatch(r"(?:suka|like|likes)\.?", last, re.I)
-        ):
-            del lines[previous:]
-            while lines and not lines[-1]:
-                lines.pop()
-            continue
+        if re.fullmatch(r"(?:rate\s+up|suka|like|likes)\.?", last, re.I):
+            previous = previous_nonblank(len(lines) - 1)
+            if previous >= 0 and re.fullmatch(r"[0-9][0-9.,]*", lines[previous]):
+                del lines[previous:]
+                trim_blank_tail()
+                continue
         break
     return normalize_text_lines("\n".join(lines), preserve_blank_lines=True)
 
@@ -1427,8 +1430,8 @@ def parse_block(block, index):
         vote_count = parse_vote_count(voters)
     if vote_count is None and vote_action:
         vote_count = 0
-    # Teks voters berada di bawah tombol Tutup dan memang harus tetap
-    # tampil. Yang dibersihkan hanya ekor angka Suka pada caption di atasnya.
+    # Jumlah Rate up hanya tampil pada tombol kecil. Teks voters generik
+    # tidak dirender lagi di kartu, nama voters tetap dipertahankan frontend.
     thread = None
     for node in find_all(block, lambda n: n.attrs.get("id", "").endswith("_area")):
         tid = node.attrs["id"]

@@ -176,7 +176,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.6";
+const PLUGIN_VERSION = "1.2.7";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1375,17 +1375,13 @@ function isGenericVotersText(text: string) {
 }
 
 function initialVotersText(item: FeedItem, t: Strings) {
-  if (item.voters) return item.voters;
-  if (
-    item.vote?.kind === "announcement" &&
-    item.voteCount !== null &&
-    item.voteCount > 0
-  ) {
-    // Teks ini berada di bawah tombol Tutup dan memang harus tampil.
-    // Ekor angka Suka di caption sudah dibersihkan parser backend.
-    return item.voteCount === 1
-      ? t.voterOne
-      : fillTemplate(t.voterMany, { count: String(item.voteCount) });
+  if (item.voters) {
+    // Jumlah generik sudah tampil pada tombol Rate kecil. Nama voters dan
+    // teks review tetap tampil karena membawa informasi tambahan.
+    if (item.vote?.kind !== "review" && isGenericVotersText(item.voters)) {
+      return "";
+    }
+    return item.voters;
   }
   return "";
 }
@@ -1404,16 +1400,7 @@ function updatedVotersText(
     return fillTemplate(t.reviewMany, { count: String(nextCount) });
   }
   if (nextCount !== null && nextCount <= 0) return "";
-  if (
-    item.vote?.kind === "announcement" &&
-    (!currentText || isGenericVotersText(currentText)) &&
-    nextCount !== null &&
-    nextCount > 0
-  ) {
-    return nextCount === 1
-      ? t.voterOne
-      : fillTemplate(t.voterMany, { count: String(nextCount) });
-  }
+  if (!currentText || isGenericVotersText(currentText)) return "";
   if (!currentText) {
     if (!desired) return "";
     if (ownerName) {
@@ -1426,11 +1413,6 @@ function updatedVotersText(
   if (nextCount !== null) {
     if (/^\s*[0-9][0-9.,]*/.test(text)) {
       text = text.replace(/^\s*[0-9][0-9.,]*/, String(nextCount));
-    } else if (item.vote?.kind === "announcement") {
-      text =
-        nextCount === 1
-          ? t.voterOne
-          : fillTemplate(t.voterMany, { count: String(nextCount) });
     }
   }
 
@@ -3347,7 +3329,9 @@ function Card(props: {
       setVoted(desired);
       setVoteCount(nextCount);
       setVotersText(
-        typeof result.voters === "string" && result.voters
+        typeof result.voters === "string" &&
+          result.voters &&
+          (item.vote?.kind === "review" || !isGenericVotersText(result.voters))
           ? result.voters
           : updatedVotersText(
               item,

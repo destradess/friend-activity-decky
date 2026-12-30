@@ -11,7 +11,7 @@ sys.modules.setdefault(
         DECKY_PLUGIN_DIR=str(Path(__file__).resolve().parents[1]),
         DECKY_PLUGIN_SETTINGS_DIR="/tmp",
         DECKY_PLUGIN_RUNTIME_DIR="/tmp",
-        DECKY_PLUGIN_VERSION="1.2.4",
+        DECKY_PLUGIN_VERSION="1.2.7",
     ),
 )
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -100,6 +100,28 @@ class CaptionTests(unittest.TestCase):
                 "Paragraf satu\n\nParagraf dua\n\n12\nsuka"
             ),
             "Paragraf satu\n\nParagraf dua",
+        )
+
+    def test_announcement_rate_widget_tail_removed(self):
+        body = (
+            "The Survivalists\n"
+            "Epic Games daily giveaway\n"
+            "https://store.epicgames.com/p/the-survivalists\n"
+            "64\nRate up\n64 people rated this up"
+        )
+        self.assertEqual(
+            main.clean_group_announcement_body(body),
+            "The Survivalists\n"
+            "Epic Games daily giveaway\n"
+            "https://store.epicgames.com/p/the-survivalists",
+        )
+        self.assertEqual(
+            main.clean_group_announcement_body("Isi\n\n12\nRate up"),
+            "Isi",
+        )
+        self.assertEqual(
+            main.clean_group_announcement_body("Isi\n64 orang memberi rate up"),
+            "Isi",
         )
 
     def test_unsafe_emoticon_hosts_and_paths_rejected(self):
