@@ -156,7 +156,7 @@ type PreparedUpdate = {
   rollbackError?: string;
   error?: string;
 };
-const PLUGIN_VERSION = "1.2.1";
+const PLUGIN_VERSION = "1.2.2";
 const STR = {
   id: {
     daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -1036,6 +1036,18 @@ const ELLIPSIS = {
   whiteSpace: "nowrap" as const,
 };
 const SETTINGS_LABEL = { fontSize: "13px", lineHeight: "18px" };
+const SETTINGS_CARD = {
+  display: "flex",
+  flexDirection: "column" as const,
+  gap: "8px",
+  boxSizing: "border-box" as const,
+  width: "100%",
+  margin: "4px 0",
+  padding: "10px",
+  borderRadius: "12px",
+  background: "rgba(255,255,255,0.055)",
+  boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+};
 const squareStyle = (size: number, radius = 4) => ({
   width: `${size}px`,
   height: `${size}px`,
@@ -4449,21 +4461,10 @@ function Content(props: { qam?: boolean } = {}) {
               : t.updateUnchecked);
     return (
       <Focusable
-        className="friend-activity-update-panel"
+        className="friend-activity-update-panel friend-activity-settings-card"
         flow-children="column"
         noFocusRing
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-          boxSizing: "border-box",
-          width: "100%",
-          margin: "8px 0 2px",
-          padding: "10px",
-          borderRadius: "12px",
-          background: "rgba(255,255,255,0.055)",
-          boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
-        }}
+        style={SETTINGS_CARD}
       >
         <div
           className="friend-activity-update-header"
@@ -4655,7 +4656,7 @@ function Content(props: { qam?: boolean } = {}) {
         <PanelSection>
           <PanelSectionRow>
             <Focusable
-              className="friend-activity-language-row"
+              className="friend-activity-language-row friend-activity-settings-card"
               flow-children="row"
               noFocusRing
               {...({
@@ -4666,10 +4667,10 @@ function Content(props: { qam?: boolean } = {}) {
                     node,
                   ),
               } as any)}
-              style={{ width: "100%" }}
+              style={SETTINGS_CARD}
             >
               <style>
-                {`.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }`}
+                {`.friend-activity-language-row > div > div:first-child { width: 64px !important; min-width: 64px !important; flex: 0 0 64px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 132px !important; min-width: 132px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }`}
               </style>
                                 <AnyDropdown
                     label={
@@ -4712,6 +4713,12 @@ function Content(props: { qam?: boolean } = {}) {
             </Focusable>
           </PanelSectionRow>
           <PanelSectionRow>
+            <Focusable
+              className="friend-activity-settings-card friend-activity-qam-tab-card"
+              flow-children="column"
+              noFocusRing
+              style={SETTINGS_CARD}
+            >
             <ToggleField
               label={
                 <span style={SETTINGS_LABEL}>
@@ -4723,23 +4730,19 @@ function Content(props: { qam?: boolean } = {}) {
                 updateSettings({ ...settings, qamTab: value })
               }
             />
+            </Focusable>
           </PanelSectionRow>
           {settings.qamTab ? (
             <PanelSectionRow>
               <Focusable
+                className="friend-activity-settings-card friend-activity-qam-order-card"
                 flow-children="column"
                 noFocusRing
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "6px",
-                  width: "100%",
-                  padding: "8px 0 2px",
-                }}
+                style={{ ...SETTINGS_CARD, gap: "6px" }}
               >
                 <div
                   style={{
-                    padding: "0 0 4px",
+                    padding: "0 0 2px",
                     fontSize: "13px",
                     lineHeight: "18px",
                     color: "rgba(255,255,255,0.92)",

@@ -110,7 +110,7 @@ const AnyButton = DFL.DialogButtonSecondary;
 const AnyDropdown = DFL.DropdownItem;
 const AnyTextField = DFL.TextField;
 const AnyFocusable = DFL.Focusable;
-const PLUGIN_VERSION = "1.2.1";
+const PLUGIN_VERSION = "1.2.2";
 const STR = {
     id: {
         daily: "Aktivitas harian", readMore: "Baca selengkapnya", close: "Tutup",
@@ -912,6 +912,18 @@ const ELLIPSIS = {
     whiteSpace: "nowrap",
 };
 const SETTINGS_LABEL = { fontSize: "13px", lineHeight: "18px" };
+const SETTINGS_CARD = {
+    display: "flex",
+    flexDirection: "column",
+    gap: "8px",
+    boxSizing: "border-box",
+    width: "100%",
+    margin: "4px 0",
+    padding: "10px",
+    borderRadius: "12px",
+    background: "rgba(255,255,255,0.055)",
+    boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
+};
 const squareStyle = (size, radius = 4) => ({
     width: `${size}px`,
     height: `${size}px`,
@@ -3113,18 +3125,7 @@ function Content(props = {}) {
                         : updateStatus
                             ? t.updateCurrent
                             : t.updateUnchecked);
-        return (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-panel", "flow-children": "column", noFocusRing: true, style: {
-                display: "flex",
-                flexDirection: "column",
-                gap: "8px",
-                boxSizing: "border-box",
-                width: "100%",
-                margin: "8px 0 2px",
-                padding: "10px",
-                borderRadius: "12px",
-                background: "rgba(255,255,255,0.055)",
-                boxShadow: "inset 0 0 0 1px rgba(255,255,255,0.045)",
-            }, children: [SP_JSX.jsxs("div", { className: "friend-activity-update-header", style: {
+        return (SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-update-panel friend-activity-settings-card", "flow-children": "column", noFocusRing: true, style: SETTINGS_CARD, children: [SP_JSX.jsxs("div", { className: "friend-activity-update-header", style: {
                         display: "flex",
                         alignItems: "center",
                         gap: "8px",
@@ -3230,9 +3231,9 @@ function Content(props = {}) {
                 : "friend-activity-settings-decky", "flow-children": "column", noFocusRing: true, onCancel: () => setShowSettings(false), style: {
                 width: "100%",
                 marginTop: props.qam ? "0" : "-16px",
-            }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-language-row", "flow-children": "row", noFocusRing: true, ...{
+            }, children: SP_JSX.jsxs(DFL.PanelSection, { children: [SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-language-row friend-activity-settings-card", "flow-children": "row", noFocusRing: true, ...{
                                 onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node),
-                            }, style: { width: "100%" }, children: [SP_JSX.jsx("style", { children: `.friend-activity-language-row > div > div:first-child { width: 76px !important; min-width: 76px !important; flex: 0 0 76px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 146px !important; min-width: 146px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }` }), SP_JSX.jsx(AnyDropdown, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.language }), childrenContainerWidth: "min", rgOptions: [
+                            }, style: SETTINGS_CARD, children: [SP_JSX.jsx("style", { children: `.friend-activity-language-row > div > div:first-child { width: 64px !important; min-width: 64px !important; flex: 0 0 64px !important; } .friend-activity-language-row > div > div:last-child { flex: 1 1 auto !important; min-width: 0 !important; } .friend-activity-language-row .DialogDropDown_CurrentDisplay { width: auto !important; min-width: 0 !important; font-size: 12px !important; line-height: 18px !important; } .friend-activity-language-row button.DialogButton { width: 132px !important; min-width: 132px !important; margin-left: 4px !important; padding-left: 10px !important; padding-right: 10px !important; box-sizing: border-box !important; font-size: 12px !important; }` }), SP_JSX.jsx(AnyDropdown, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.language }), childrenContainerWidth: "min", rgOptions: [
                                         { data: "system", label: t.systemLanguage },
                                         { data: "id", label: "Indonesia" },
                                         { data: "en", label: "English" },
@@ -3243,14 +3244,8 @@ function Content(props = {}) {
                                         }, children: element })), onMoveUp: (_event, node) => focusFriendElement(".friend-activity-settings-gear", 9, node), onChange: (opt) => updateSettings({
                                         ...settings,
                                         language: opt.data,
-                                    }) })] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.ToggleField, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.qamTab }), checked: settings.qamTab, onChange: (value) => updateSettings({ ...settings, qamTab: value }) }) }), settings.qamTab ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { "flow-children": "column", noFocusRing: true, style: {
-                                display: "flex",
-                                flexDirection: "column",
-                                gap: "6px",
-                                width: "100%",
-                                padding: "8px 0 2px",
-                            }, children: [SP_JSX.jsx("div", { style: {
-                                        padding: "0 0 4px",
+                                    }) })] }) }), SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsx(DFL.Focusable, { className: "friend-activity-settings-card friend-activity-qam-tab-card", "flow-children": "column", noFocusRing: true, style: SETTINGS_CARD, children: SP_JSX.jsx(DFL.ToggleField, { label: SP_JSX.jsx("span", { style: SETTINGS_LABEL, children: t.qamTab }), checked: settings.qamTab, onChange: (value) => updateSettings({ ...settings, qamTab: value }) }) }) }), settings.qamTab ? (SP_JSX.jsx(DFL.PanelSectionRow, { children: SP_JSX.jsxs(DFL.Focusable, { className: "friend-activity-settings-card friend-activity-qam-order-card", "flow-children": "column", noFocusRing: true, style: { ...SETTINGS_CARD, gap: "6px" }, children: [SP_JSX.jsx("div", { style: {
+                                        padding: "0 0 2px",
                                         fontSize: "13px",
                                         lineHeight: "18px",
                                         color: "rgba(255,255,255,0.92)",
